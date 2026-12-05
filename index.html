@@ -29,6 +29,8 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 .engine-pill{margin-left:auto;font-size:12px;padding:6px 12px;border-radius:6px;
   background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
 .engine-pill.ready{color:var(--green);border-color:#4a6b33}
+.engine-pill.err{color:var(--danger);border-color:var(--danger);cursor:pointer}
+.engine-pill.err:hover{background:var(--panel)}
 
 .wrap{max-width:1220px;margin:0 auto;padding:22px 18px 60px}
 .layout{display:grid;grid-template-columns:minmax(320px,560px) 1fr;gap:26px;align-items:start}
@@ -199,6 +201,15 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
 .btn-blue:hover{background:#4a90d9!important}
 .revlegend{display:flex;flex-wrap:wrap;gap:9px 14px;font-size:11px;color:var(--muted);margin-bottom:14px}
 .revlegend span{display:inline-flex;align-items:center;gap:5px}
+.std-toggle{font-size:11px;color:var(--blue);cursor:pointer;user-select:none;margin-bottom:8px}
+.std-toggle:hover{text-decoration:underline}
+.std-panel{display:none;background:var(--panel2);border:1px solid var(--line);border-radius:7px;
+  padding:12px 14px;margin-bottom:14px;font-size:11px;line-height:1.85;color:var(--muted)}
+.std-panel.open{display:block}
+.std-panel b{color:var(--text)}
+.std-panel .std-row{display:flex;gap:8px;align-items:center}
+.std-panel .std-sym{width:26px;flex:none;text-align:center}
+.std-panel hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 .revtable{width:100%;border-collapse:collapse;font-size:13px}
 .revtable th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:8px 10px;border-bottom:1px solid var(--line)}
 .revtable td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -750,19 +761,61 @@ function rebuild(fen,moves,keepPlay){
   return good.length;
 }
 
-/* ===== Stockfish WASM (Web Worker) ===== */
-function initEngine(){
-  engine=new Worker('engine/stockfish-19-lite-single.js');
+/* ===== Stockfish WASM (Web Worker) =====
+   wasm 文件 1.8MB，GitHub Pages 偶发 502 导致卡在"加载中"。
+   双线路：主线路走本站 Pages，超时/失败自动切 jsdelivr CDN；失败可点状态栏重试。 */
+const WASM_CDNS=[
+  'https://cdn.jsdelivr.net/gh/xiaozongzi-0530/Chessmate.github.io@main/engine/stockfish-19-lite-single.wasm',
+  'https://fastly.jsdelivr.net/gh/xiaozongzi-0530/Chessmate.github.io@main/engine/stockfish-19-lite-single.wasm'
+];
+let engineLine=0,engineLoadTimer=null,engineRetryTimer=null;
+function engineLineLabel(){return engineLine===0?'本站线路':'备用线路 '+engineLine;}
+function initEngine(line){
+  engineLine=(line==null?engineLine:line);
+  clearTimeout(engineLoadTimer);
+  if(engine){try{engine.terminate();}catch(e){}engine=null;}
+  engineReady=false;
+  $('enginePill').textContent='引擎加载中 · '+engineLineLabel();
+  $('enginePill').className='engine-pill';
+  $('enginePill').onclick=null;
+  // 主线路：不传 hash，Worker 默认取同源 engine/stockfish.wasm（实际文件名靠 hash 指定）
+  // 统一通过 hash 指定 wasm 绝对路径，避免文件名不一致
+  const wasmUrl=engineLine===0
+    ? new URL('engine/stockfish-19-lite-single.wasm',location.href).href
+    : WASM_CDNS[engineLine-1];
+  let workerUrl='engine/stockfish-19-lite-single.js#'+encodeURIComponent(wasmUrl);
+  try{engine=new Worker(workerUrl);}catch(e){engineFail();return;}
   engine.onmessage=e=>{const line=String(e.data||'');
     if(line==='uciok'||line==='readyok'){
-      if(!engineReady){engineReady=true;
+      if(!engineReady){
+        engineReady=true;clearTimeout(engineLoadTimer);
         $('enginePill').textContent='Stockfish 19 · 就绪';$('enginePill').className='engine-pill ready';
         quickEval(); // 引擎就绪即计算客观优势
       }
     }
   };
-  engine.onerror=e=>{$('enginePill').textContent='引擎加载失败';setStatus('引擎加载失败：'+e.message,'err');};
+  engine.onerror=e=>{if(!engineReady)engineFail();};
   engine.postMessage('uci');engine.postMessage('isready');
+  // 12 秒仍未就绪则切换线路
+  clearTimeout(engineLoadTimer);
+  engineLoadTimer=setTimeout(()=>{if(!engineReady)engineFail();},12000);
+}
+function engineFail(){
+  clearTimeout(engineLoadTimer);
+  if(engine){try{engine.terminate();}catch(e){}engine=null;}
+  engineReady=false;
+  if(engineLine<WASM_CDNS.length){
+    // 还有备用线路，自动切换（延迟 300ms 避免连击）
+    $('enginePill').textContent='切换备用线路…';
+    clearTimeout(engineRetryTimer);
+    engineRetryTimer=setTimeout(()=>initEngine(engineLine+1),300);
+  }else{
+    // 全部线路失败，提示点击重试
+    $('enginePill').textContent='引擎加载失败 · 点击重试';
+    $('enginePill').className='engine-pill err';
+    $('enginePill').onclick=()=>{setStatus('正在重试加载引擎…');initEngine(0);};
+    setStatus('引擎加载失败，已尝试所有线路。请检查网络后点击右上角状态重试。','err');
+  }
 }
 function send(cmd){if(engine)engine.postMessage(cmd);}
 
@@ -1005,6 +1058,7 @@ function renderAutoView(){
         <span>${badgeImg('excellent')}不错</span><span>${badgeImg('inacc')}不准确</span>
         <span>${badgeImg('mistake')}失误</span><span>${badgeImg('blunder')}败着</span>
       </div>
+      ${standardPanelHtml()}
       <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${tr}</tbody></table>
       <div class="revsum">${sum}</div>`;
   }
@@ -1141,6 +1195,29 @@ function badgeHtml(r){
   const tip=r.label+' · 评估损失 '+loss+' 兵'+(r.sym==='!!'?' · 弃子妙手':'');
   return `<span class="revmove ${r.mover==='w'?'mw':'mb'}">${r.san}</span>${badgeImg(cls,tip)}`;
 }
+/* 游戏内「评级标准」可展开面板：依据 chess.com 原版分级 */
+function standardPanelHtml(){
+  return `<div class="std-toggle" onclick="toggleStandard(this)">ⓘ 评级标准（chess.com 原版）▾</div>
+  <div class="std-panel">
+    <div>按走子前后<b>胜率损失</b>分级（引擎分数经 logistic 换算成胜率）：</div>
+    <div class="std-row">${badgeImg('excellent')}<span><b>不错</b> 丢胜率 &lt;2% · 基本最优</span></div>
+    <div class="std-row">${badgeImg('good')}<span><b>尚可</b> 丢 2–5%</span></div>
+    <div class="std-row">${badgeImg('inacc')}<span><b>不准确</b> 丢 5–10%</span></div>
+    <div class="std-row">${badgeImg('mistake')}<span><b>失误</b> 丢 10–20%</span></div>
+    <div class="std-row">${badgeImg('blunder')}<span><b>败着</b> 丢 ≥20%</span></div>
+    <hr>
+    <div class="std-row">${badgeImg('brilliant')}<span><b>妙手 !!</b> 真实弃子、走后不劣、走前并非必胜</span></div>
+    <div class="std-row">${badgeImg('great')}<span><b>好棋 !</b> 劣势/均势翻转为优势的关键着法</span></div>
+    <div style="margin-top:6px">妙手与好棋极罕见，须同时满足 chess.com 的额外条件。</div>
+  </div>`;
+}
+function toggleStandard(el){
+  const p=el.nextElementSibling;
+  if(p&&p.classList.contains('std-panel')){
+    p.classList.toggle('open');
+    el.textContent=p.classList.contains('open')?'ⓘ 评级标准（chess.com 原版）▴':'ⓘ 评级标准（chess.com 原版）▾';
+  }
+}
 function renderReview(){
   const box=$('result'),R=state.review;
   if(!R){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">自动评注已开启<br>每走一步自动打上质量标签</div>';return;}
@@ -1164,6 +1241,7 @@ function renderReview(){
       <span>${badgeImg('excellent')}不错</span><span>${badgeImg('inacc')}不准确</span>
       <span>${badgeImg('mistake')}失误</span><span>${badgeImg('blunder')}败着</span>
     </div>
+    ${standardPanelHtml()}
     <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="revsum">${sum}</div>
     <div class="hint">采用 chess.com 原版分级：Stockfish 深度 11 分析每步走子前后的胜率变化，按丢失胜率划分等级（&lt;2% 不错 / &lt;5% 尚可 / &lt;10% 不准确 / &lt;20% 失误 / ≥20% 败着），妙手/好棋按弃子与关键着法规则单独判定。将鼠标停在标签上可看损失兵数。此为客观引擎评注，与风格偏好无关。</div>`;
@@ -1240,6 +1318,7 @@ function renderResult(){
         <span>${badgeImg('excellent')}不错</span><span>${badgeImg('inacc')}不准确</span>
         <span>${badgeImg('mistake')}失误</span><span>${badgeImg('blunder')}败着</span>
       </div>
+      ${standardPanelHtml()}
       <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${tr}</tbody></table>
       <div class="revsum">${sum}</div>
       <div class="hint">对弈中只对着法质量评级（chess.com 图标），不提供最佳走法、箭头或胜率等提示。棋盘上只显示最新一步的徽章。</div>`;
