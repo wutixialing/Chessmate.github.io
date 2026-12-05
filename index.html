@@ -796,9 +796,10 @@ function initEngine(line){
   };
   engine.onerror=e=>{if(!engineReady)engineFail();};
   engine.postMessage('uci');engine.postMessage('isready');
-  // 30 秒仍未就绪则切换线路（大文件下载慢，给足时间）
+  // CDN 线路 20 秒（正常 10 秒内下完），本地线路 45 秒（大文件给足时间）
+  const timeoutMs=engineLine===WASM_CDNS.length-1?45000:20000;
   clearTimeout(engineLoadTimer);
-  engineLoadTimer=setTimeout(()=>{if(!engineReady)engineFail();},30000);
+  engineLoadTimer=setTimeout(()=>{if(!engineReady)engineFail();},timeoutMs);
 }
 function engineFail(){
   clearTimeout(engineLoadTimer);
