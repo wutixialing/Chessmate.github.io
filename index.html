@@ -944,7 +944,7 @@ function isSacrifice(st,m){
   const piece=st.board[fr][ff],taken=st.board[tr][tf];
   if(!piece||m.promo||PV[piece.toLowerCase()]<3)return false;
   const gain=taken?PV[taken.toLowerCase()]:0;
-  if(PV[piece.toLowerCase()]-gain<2)return false; // 净送出≥2兵价值
+  if(PV[piece.toLowerCase()]-gain<3)return false; // 净送出≥3兵价值，避免普通兑换被误判为弃子
   // 落点须被对方攻击（否则只是安全出子，不是弃子）
   const after=applyMove(JSON.parse(JSON.stringify(st)),m);
   const rr=tr,foot=st.turn==='w'?'b':'w';
@@ -1057,7 +1057,8 @@ function evalCpFromLines(lines,turn){
 }
 function classifyMove(loss,sac,gain){
   // loss / gain 单位均为 centipawn（cp）
-  if(sac&&gain>=-40)return {sym:'!!',cls:'brilliant',label:'妙手'};
+  // 妙手（!!）按 chess.com 原版标准极罕见：必须真实弃子，且弃后局面不降反升
+  if(sac&&gain>=20)return {sym:'!!',cls:'brilliant',label:'妙手'};
   if(loss<=20)return {sym:'✓',cls:'excellent',label:'不错'};
   if(loss<=50)return {sym:'!',cls:'great',label:'好棋'};
   if(loss<=100)return {sym:'',cls:'good',label:'尚可'};
