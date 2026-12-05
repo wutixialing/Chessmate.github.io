@@ -34,8 +34,17 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 .layout{display:grid;grid-template-columns:minmax(320px,560px) 1fr;gap:26px;align-items:start}
 @media(max-width:900px){.layout{grid-template-columns:1fr}}
 
-/* 棋盘 */
-.board-wrap{position:relative;width:100%;max-width:560px}
+/* 棋盘 + 左侧实时评估条 */
+.board-area{display:flex;gap:9px;align-items:stretch;max-width:600px}
+.board-wrap{position:relative;flex:1 1 0;min-width:0;max-width:560px}
+.evalbar{position:relative;width:22px;flex:none;border-radius:4px;overflow:hidden;
+  background:#211f1d;box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)}
+.evalfill{position:absolute;left:0;right:0;top:0;height:50%;background:#fff;transition:height .35s ease}
+.evalnum{position:absolute;left:0;right:0;text-align:center;transform:translateY(-50%);
+  font-size:11px;font-weight:800;font-family:Arial,sans-serif;line-height:1;padding:3px 0;
+  pointer-events:none;white-space:nowrap;z-index:2}
+.evalnum.w{background:#fff;color:#1a1a1a}
+.evalnum.b{background:#211f1d;color:#fff}
 #board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);
   grid-template-rows:repeat(8,1fr);
   width:100%;aspect-ratio:1;border-radius:5px;overflow:hidden;user-select:none;
@@ -62,6 +71,8 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 .boardbar{display:flex;align-items:center;justify-content:space-between;gap:10px;
   margin-top:12px;flex-wrap:wrap}
 .turnbar{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.evaltag{font-size:11px;color:var(--muted);border-left:1px solid var(--line);padding-left:10px;margin-left:4px}
+.evaltag b{color:var(--text);font-variant-numeric:tabular-nums}
 .turnbar .dot{width:13px;height:13px;border-radius:50%;display:inline-block}
 .turnbar .dot.w{background:#fff;border:1px solid #999}
 .turnbar .dot.b{background:#211f1d;border:1px solid #666}
@@ -150,12 +161,18 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
   <div class="layout">
     <!-- 左：棋盘 + 控件 -->
     <div>
-      <div class="board-wrap">
-        <div id="board"></div>
-        <svg id="arrow"></svg>
+      <div class="board-area">
+        <div class="evalbar" id="evalbar" title="客观评估优势 · Stockfish 实时计算（白方视角）">
+          <div class="evalfill" id="evalFill"></div>
+          <div class="evalnum w" id="evalNum">0.0</div>
+        </div>
+        <div class="board-wrap">
+          <div id="board"></div>
+          <svg id="arrow"></svg>
+        </div>
       </div>
       <div class="boardbar">
-        <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span></div>
+        <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span><span class="evaltag">⚖ 客观优势 <b id="evalTagNum">0.0</b></span></div>
         <div style="display:flex;gap:8px">
           <button class="iconbtn" id="btnFlip" title="翻转棋盘">翻转</button>
           <button class="iconbtn" id="btnUndo" title="悔棋">悔棋</button>
@@ -195,7 +212,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋力为纯引擎模式，不含风格偏好。红=白方占优、绿=黑方占优。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -369,7 +386,7 @@ function sanOf(st,m){
 const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:false,
   analysis:null,inCheck:false,last:null,busy:false};
 const $=id=>document.getElementById(id),boardEl=$('board'),svg=$('arrow');
-let engine=null,engineReady=false,pending=0;
+let engine=null,engineReady=false,engineToken=0;
 
 function renderBoard(){
   boardEl.innerHTML='';
@@ -432,7 +449,7 @@ function onSquare(sq){
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
   state.last={from,to};state.analysis=null;state.inCheck=inCheck(state.cur,state.cur.turn);
   $('moves').value=state.moves.join(' ');
-  setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();
+  setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();quickEval();
 }
 function rebuild(fen,moves){
   let st;try{st=parseFen(fen||START);}catch(e){st=parseFen(START);}
@@ -440,7 +457,7 @@ function rebuild(fen,moves){
   for(const u of moves){const m=moveFromUci(st,u);if(!m)break;st=applyMove(st,m);good.push(uciOf(m));}
   state.baseFen=fen||START;state.moves=good;state.cur=st;
   state.analysis=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
-  $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();
+  $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();quickEval();
   return good.length;
 }
 
@@ -448,11 +465,77 @@ function rebuild(fen,moves){
 function initEngine(){
   engine=new Worker('engine/stockfish-19-lite-single.js');
   engine.onmessage=e=>{const line=String(e.data||'');
-    if(line==='uciok'||line==='readyok'){engineReady=true;$('enginePill').textContent='Stockfish 19 · 就绪';$('enginePill').className='engine-pill ready';}};
+    if(line==='uciok'||line==='readyok'){
+      if(!engineReady){engineReady=true;
+        $('enginePill').textContent='Stockfish 19 · 就绪';$('enginePill').className='engine-pill ready';
+        quickEval(); // 引擎就绪即计算客观优势
+      }
+    }
+  };
   engine.onerror=e=>{$('enginePill').textContent='引擎加载失败';setStatus('引擎加载失败：'+e.message,'err');};
   engine.postMessage('uci');engine.postMessage('isready');
 }
 function send(cmd){if(engine)engine.postMessage(cmd);}
+
+/* 统一搜索调度：先 stop 中断旧任务，稍后再发新任务；
+   token 保证只有最新一次结果生效，避免实时评估与深度分析串台 */
+function runSearch(fen,depth,mpv,onDone){
+  if(!engineReady){onDone(null);return;}
+  const token=++engineToken;
+  send('stop');
+  setTimeout(()=>{
+    if(token!==engineToken)return;
+    const lines=[];
+    const onMsg=e=>{
+      if(token!==engineToken){engine.removeEventListener('message',onMsg);return;}
+      const line=String(e.data||'');
+      if(line.startsWith('info ')&&line.includes(' score '))lines.push(line);
+      if(line.startsWith('bestmove')){
+        engine.removeEventListener('message',onMsg);
+        onDone(lines);
+      }
+    };
+    engine.addEventListener('message',onMsg);
+    send('setoption name MultiPV value '+mpv);
+    send('setoption name Skill Level value 20');
+    send('position fen '+fen);
+    send('go depth '+depth);
+  },60);
+}
+
+/* 客观评估优势条（lichess 风格）：局面一变化就实时算一次 */
+const QDEPTH=10;
+function quickEval(){
+  if(!engineReady||state.busy)return;
+  const fen=toFen(state.cur),turn=state.cur.turn;
+  runSearch(fen,QDEPTH,1,lines=>{
+    if(!lines)return;
+    let best=null,bd=-1;
+    for(const l of lines){
+      const sc=l.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);if(!sc)continue;
+      const di=l.match(/\bdepth\s+(\d+)/);const d=di?+di[1]:0;
+      if(d>=bd){bd=d;best=sc;}
+    }
+    if(!best)return;
+    const kind=best[1],val=+best[2];
+    let cp,mateStep=null;
+    if(kind==='mate'){mateStep=Math.abs(val);cp=val>0?100000-val*100:-100000+Math.abs(val)*100;}
+    else cp=val;
+    setEval(turn==='w'?cp:-cp,mateStep);
+  });
+}
+function setEval(whiteCp,mateStep){
+  let pct=mateStep!=null?(whiteCp>=0?98:2):50+Math.max(-48,Math.min(48,whiteCp/16));
+  pct=Math.max(2,Math.min(98,pct));
+  $('evalFill').style.height=pct+'%';
+  let txt;
+  if(mateStep!=null)txt='M'+mateStep;
+  else{const v=whiteCp/100;txt=(v>0?'+':'')+v.toFixed(1);}
+  const w=pct>=50,num=$('evalNum');
+  num.textContent=txt;num.className='evalnum '+(w?'w':'b');
+  num.style.top=(w?(pct-2):(pct+2))+'%';
+  $('evalTagNum').textContent=txt;
+}
 
 function analyze(){
   if(state.busy)return;
@@ -462,22 +545,10 @@ function analyze(){
   state.busy=true;$('go').disabled=true;
   $('result').innerHTML='<div class="loading"><div class="spin"></div>Stockfish 正在思考…</div>';
   const depth=+$('depth').value,mpv=+$('multipv').value;
-  const token=++pending;
-  const lines=[];
-  const onMsg=e=>{
-    if(token!==pending)return;
-    const line=String(e.data||'');
-    if(line.startsWith('info ')&&line.includes(' multipv '))lines.push(line);
-    if(line.startsWith('bestmove')){
-      engine.removeEventListener('message',onMsg);
-      finish(lines,depth);
-    }
-  };
-  engine.addEventListener('message',onMsg);
-  send('setoption name MultiPV value '+mpv);
-  send('setoption name Skill Level value 20');
-  send('position fen '+toFen(state.cur));
-  send('go depth '+depth);
+  runSearch(toFen(state.cur),depth,mpv,lines=>{
+    if(lines===null){setStatus('引擎未就绪','err');state.busy=false;$('go').disabled=false;return;}
+    finish(lines,depth);
+  });
 }
 
 function finish(lines,depth){
@@ -507,6 +578,11 @@ function finish(lines,depth){
     out.push({san,from:m.from,to:m.to,display:disp,scale,whiteCp,pv:pvSans});
   }
   state.analysis=out.length?{over:false,best:out[0],candidates:out,depth,nodes}:{over:true};
+  // 深度分析完成后，用最佳着法的分数刷新客观优势条（更准）
+  if(state.analysis&&!state.analysis.over){
+    const best=state.analysis.best;
+    setEval(best.whiteCp,best.scale==='mate'?Math.round((100000-Math.abs(best.whiteCp))/100):null);
+  }
   state.busy=false;$('go').disabled=false;
   renderResult();renderBoard();
 }
