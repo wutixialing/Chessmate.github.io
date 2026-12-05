@@ -300,7 +300,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">走一步后自动显示最佳走法<br>着法会同时用箭头标在棋盘上</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法/箭头/胜率、不可悔棋，退出后恢复；但逐着给出 chess.com 原图评注。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：每走一步自动评级，使用 <b>chess.com 原版图标</b>（妙手/好棋/不错/不准确/失误/败着），棋盘只显示<b>最新一步</b>的徽章。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法/箭头/胜率、不可悔棋，退出后恢复；但逐着给出 chess.com 原图评注。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：采用 <b>chess.com 原版分级标准</b>（Expected Points / 胜率损失模型）：把引擎分数换算成胜率，按丢失胜率划分等级（不错&lt;2% / 尚可&lt;5% / 不准确&lt;10% / 失误&lt;20% / 败着≥20%），妙手与好棋按 chess.com 的弃子与关键着法规则单独判定。使用 <b>chess.com 原版图标</b>，棋盘只显示<b>最新一步</b>的徽章。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -866,7 +866,7 @@ function annotatePlay(done){
         const a=Math.max(-1000,Math.min(1000,whiteCp));
         const beforeMover=p.mover==='w'?b:-b, afterMover=p.mover==='w'?a:-a;
         const gain=afterMover-beforeMover, loss=Math.max(0,-gain);
-        const cls=classifyMove(loss,p.sac,gain);
+        const cls=classifyMove(beforeMover,afterMover,p.sac);
         state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
           evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
         state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
@@ -922,7 +922,7 @@ function quickEval(done){
       const a=Math.max(-1000,Math.min(1000,whiteCp));
       const beforeMover=p.mover==='w'?b:-b, afterMover=p.mover==='w'?a:-a;
       const gain=afterMover-beforeMover, loss=Math.max(0,-gain);
-      const cls=classifyMove(loss,p.sac,gain);
+      const cls=classifyMove(beforeMover,afterMover,p.sac);
       state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
         evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
       state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
@@ -960,9 +960,9 @@ function flushAutoOnOver(){
   const p=state.autoPending;if(!p||!state.over)return;
   state.autoPending=null;const o=state.over;
   let cls;
-  if(o.winner===p.mover)cls={sym:'!!',cls:'brilliant',label:'妙手'};
+  if(o.winner===p.mover)cls={sym:'!',cls:'great',label:'好棋'}; // 将杀是关键着法，但非弃子不判妙手
   else if(o.winner)cls={sym:'??',cls:'blunder',label:'败着'};
-  else cls={sym:'?!',cls:'inacc',label:'不准确'};
+  else cls={sym:'✓',cls:'good',label:'尚可'};
   state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss:0});
   state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
   if(p.idx!=null)state.stepBadges[p.idx]={sym:cls.sym,cls:cls.cls,label:cls.label};
@@ -1055,15 +1055,22 @@ function evalCpFromLines(lines,turn){
   cp = Math.max(-1000,Math.min(1000,cp)); // 将杀分数截断，避免损失值爆炸
   return turn==='w'?cp:-cp; // 统一成白方视角 cp
 }
-function classifyMove(loss,sac,gain){
-  // loss / gain 单位均为 centipawn（cp）
-  // 妙手（!!）按 chess.com 原版标准极罕见：必须真实弃子，且弃后局面不降反升
-  if(sac&&gain>=20)return {sym:'!!',cls:'brilliant',label:'妙手'};
-  if(loss<=20)return {sym:'✓',cls:'excellent',label:'不错'};
-  if(loss<=50)return {sym:'!',cls:'great',label:'好棋'};
-  if(loss<=100)return {sym:'',cls:'good',label:'尚可'};
-  if(loss<=200)return {sym:'?!',cls:'inacc',label:'不准确'};
-  if(loss<=400)return {sym:'?',cls:'mistake',label:'失误'};
+/* chess.com 原版着法分级（Classification V2 / Expected Points 模型）：
+   用 logistic 把走子方视角的 cp 转成胜率(0-1)，按"胜率损失"而非原始 cp 分级。
+   标准阈值：Excellent<0.02 / Good<0.05 / Inaccuracy<0.10 / Mistake<0.20 / Blunder≥0.20
+   特殊：Brilliant=真实弃子且走后不劣、走前非必胜；Great=扭转局势的关键着法 */
+function winProb(cp){return 1/(1+Math.exp(-0.00368208*cp));}
+function classifyMove(beforeMover,afterMover,sac){
+  const wpB=winProb(beforeMover),wpA=winProb(afterMover);
+  const lost=Math.max(0,wpB-wpA); // 丢失的胜率(expected points)，0-1
+  // 妙手 !!：真实弃子 + 走后不劣(胜率≥0.45) + 走前并非已经必胜(<0.80) + 几乎没丢分
+  if(sac&&wpA>=0.45&&wpB<0.80&&lost<0.02)return {sym:'!!',cls:'brilliant',label:'妙手'};
+  // 好棋 !：关键着法——把劣势/均势转成优势（胜率跨过 0.5 且明显提升）
+  if(lost<0.02&&wpB<0.5&&wpA>=0.55)return {sym:'!',cls:'great',label:'好棋'};
+  if(lost<0.02)return {sym:'✓',cls:'excellent',label:'不错'};
+  if(lost<0.05)return {sym:'✓',cls:'good',label:'尚可'};
+  if(lost<0.10)return {sym:'?!',cls:'inacc',label:'不准确'};
+  if(lost<0.20)return {sym:'?',cls:'mistake',label:'失误'};
   return {sym:'??',cls:'blunder',label:'败着'};
 }
 function startReview(){
@@ -1115,7 +1122,7 @@ function finishReview(scores,depth,R){
   const c={};
   R.rows=R.steps.map((s,i)=>{
     const sc=scores[i]||{loss:0,gain:0,beforeMover:0,afterMover:0};
-    const cls=classifyMove(sc.loss,s.sac,sc.gain);
+    const cls=classifyMove(sc.beforeMover,sc.afterMover,s.sac);
     c[cls.cls]=(c[cls.cls]||0)+1;
     return {no:i+1,san:s.san,mover:s.mover,...cls,loss:sc.loss,
             evalB:(sc.beforeMover/100).toFixed(1),evalA:(sc.afterMover/100).toFixed(1)};
@@ -1130,7 +1137,7 @@ function finishReview(scores,depth,R){
 }
 function badgeHtml(r){
   if(!r)return '';
-  const cls=r.cls,loss=r.loss.toFixed(1);
+  const cls=r.cls,loss=(r.loss/100).toFixed(2);
   const tip=r.label+' · 评估损失 '+loss+' 兵'+(r.sym==='!!'?' · 弃子妙手':'');
   return `<span class="revmove ${r.mover==='w'?'mw':'mb'}">${r.san}</span>${badgeImg(cls,tip)}`;
 }
@@ -1159,7 +1166,7 @@ function renderReview(){
     </div>
     <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="revsum">${sum}</div>
-    <div class="hint">依据 Stockfish 深度 11 分析每步走子前后的局面分差（单位：兵），并检测弃子妙手。将鼠标停在标签上可看损失值。此为客观引擎评注，与风格偏好无关。</div>`;
+    <div class="hint">采用 chess.com 原版分级：Stockfish 深度 11 分析每步走子前后的胜率变化，按丢失胜率划分等级（&lt;2% 不错 / &lt;5% 尚可 / &lt;10% 不准确 / &lt;20% 失误 / ≥20% 败着），妙手/好棋按弃子与关键着法规则单独判定。将鼠标停在标签上可看损失兵数。此为客观引擎评注，与风格偏好无关。</div>`;
 }
 function analyze(){
   if(state.busy)return;
