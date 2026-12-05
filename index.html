@@ -37,7 +37,7 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 /* 棋盘 + 左侧实时评估条 */
 .board-area{display:flex;gap:9px;align-items:stretch;max-width:600px}
 .board-wrap{position:relative;flex:1 1 0;min-width:0;max-width:560px}
-.evalbar{position:relative;width:22px;flex:none;border-radius:4px;overflow:hidden;
+.evalbar{position:relative;width:26px;flex:none;border-radius:4px;overflow:hidden;
   background:#211f1d;box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)}
 .evalfill{position:absolute;left:0;right:0;top:0;height:50%;background:#fff;transition:height .35s ease}
 .evalnum{position:absolute;left:0;right:0;text-align:center;transform:translateY(-50%);
@@ -45,6 +45,10 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
   pointer-events:none;white-space:nowrap;z-index:2}
 .evalnum.w{background:#fff;color:#1a1a1a}
 .evalnum.b{background:#211f1d;color:#fff}
+.evalpct{position:absolute;left:0;right:0;text-align:center;font-size:10px;font-weight:800;
+  font-family:Arial,sans-serif;line-height:1;pointer-events:none;z-index:3}
+.evalpct.wpct{top:5px;color:#1a1a1a}
+.evalpct.bpct{bottom:5px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.85)}
 #board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);
   grid-template-rows:repeat(8,1fr);
   width:100%;aspect-ratio:1;border-radius:5px;overflow:hidden;user-select:none;
@@ -164,6 +168,8 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
       <div class="board-area">
         <div class="evalbar" id="evalbar" title="客观评估优势 · Stockfish 实时计算（白方视角）">
           <div class="evalfill" id="evalFill"></div>
+          <div class="evalpct wpct" id="winW">50%</div>
+          <div class="evalpct bpct" id="winB">50%</div>
           <div class="evalnum w" id="evalNum">0.0</div>
         </div>
         <div class="board-wrap">
@@ -172,7 +178,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
         </div>
       </div>
       <div class="boardbar">
-        <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span><span class="evaltag">⚖ 客观优势 <b id="evalTagNum">0.0</b></span></div>
+        <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span><span class="evaltag">⚖ 客观优势 <b id="evalTagNum">0.0</b> · 胜率 <b id="winTag">50 / 50</b></span></div>
         <div style="display:flex;gap:8px">
           <button class="iconbtn" id="btnFlip" title="翻转棋盘">翻转</button>
           <button class="iconbtn" id="btnUndo" title="悔棋">悔棋</button>
@@ -535,6 +541,14 @@ function setEval(whiteCp,mateStep){
   num.textContent=txt;num.className='evalnum '+(w?'w':'b');
   num.style.top=(w?(pct-2):(pct+2))+'%';
   $('evalTagNum').textContent=txt;
+  // 胜率：lichess 风格 sigmoid（白方视角 cp → 百分比），将杀局面直接拉满
+  let wr = mateStep!=null ? (whiteCp>=0?100:0)
+         : 100/(1+Math.exp(-whiteCp/400));
+  wr=Math.max(0,Math.min(100,wr));
+  const wPct=Math.round(wr), bPct=100-wPct;
+  $('winW').textContent=wPct+'%';
+  $('winB').textContent=bPct+'%';
+  $('winTag').textContent=wPct+' / '+bPct;
 }
 
 function analyze(){
