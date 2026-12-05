@@ -71,6 +71,20 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
   background:radial-gradient(circle,rgba(255,60,60,.9),rgba(255,0,0,0) 72%)}
 #arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
 
+/* 终局提示横幅 */
+.gameover{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 16px;
+  border-radius:8px;border:1px solid var(--line);animation:goin .25s ease}
+@keyframes goin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.gameover[hidden]{display:none}
+.gameover.whitewin{background:linear-gradient(135deg,#f2f1e9,#d9d7c8);border-color:#cfcdbc;color:#1a1a1a}
+.gameover.blackwin{background:linear-gradient(135deg,#33312e,#1c1b19);border-color:#55524c;color:#f5f5f5}
+.gameover.draw{background:linear-gradient(135deg,#44423e,#33312e);border-color:#5a5751;color:#e8e6e0}
+.go-icon{width:38px;height:38px;flex:none;display:flex;align-items:center;justify-content:center}
+.go-icon img{width:100%;height:100%}
+.go-icon .half{font-size:34px;font-weight:800;line-height:1;color:inherit}
+.go-title{font-size:17px;font-weight:800;letter-spacing:.5px}
+.go-sub{font-size:12px;opacity:.82;margin-top:2px}
+
 /* 棋盘下方控制条 */
 .boardbar{display:flex;align-items:center;justify-content:space-between;gap:10px;
   margin-top:12px;flex-wrap:wrap}
@@ -177,6 +191,10 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
           <svg id="arrow"></svg>
         </div>
       </div>
+      <div class="gameover" id="gameover" hidden>
+        <div class="go-icon" id="goIcon"></div>
+        <div><div class="go-title" id="goTitle"></div><div class="go-sub" id="goSub"></div></div>
+      </div>
       <div class="boardbar">
         <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span><span class="evaltag">⚖ 客观优势 <b id="evalTagNum">0.0</b> · 胜率 <b id="winTag">50 / 50</b></span></div>
         <div style="display:flex;gap:8px">
@@ -218,7 +236,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -238,7 +256,8 @@ function parseFen(fen){
     for(const ch of row){ if(/[1-8]/.test(ch)){for(let i=0;i<+ch;i++)line.push('');} else line.push(ch); }
     b.push(line);
   }
-  return {board:b,turn:parts[1]||'w',castling:parts[2]||'-',ep:parts[3]||'-'};
+  return {board:b,turn:parts[1]||'w',castling:parts[2]||'-',ep:parts[3]||'-',
+          half:+(parts[4]||0),full:+(parts[5]||1)};
 }
 function toFen(st){
   const rows=[];
@@ -247,7 +266,7 @@ function toFen(st){
       if(!p) empty++; else { if(empty){s+=empty;empty=0;} s+=p; } }
     if(empty)s+=empty; rows.push(s);
   }
-  return rows.join('/')+' '+st.turn+' '+st.castling+' '+st.ep+' 0 1';
+  return rows.join('/')+' '+st.turn+' '+st.castling+' '+st.ep+' '+(st.half||0)+' '+(st.full||1);
 }
 function findKing(st,color){const k=color==='w'?'K':'k';
   for(let r=0;r<8;r++)for(let f=0;f<8;f++)if(st.board[r][f]===k)return[r,f];return null;}
@@ -284,6 +303,41 @@ function attacked(st,r,f,byWhite){
   return false;
 }
 function inCheck(st,color){const k=findKing(st,color);return k?attacked(st,k[0],k[1],color!=='w'):false;}
+
+/* ===== 终局判定：将杀 / 逼和 / 子力不足 / 50 回合 / 三次重复 ===== */
+function boardKey(st){ // 用于三次重复：去掉半回合钟与回合计的局面指纹
+  const rows=[];
+  for(let r=7;r>=0;r--){let s='',e=0;
+    for(let f=0;f<8;f++){const p=st.board[r][f];if(!p)e++;else{if(e){s+=e;e=0;}s+=p;}}
+    if(e)s+=e;rows.push(s);}
+  return rows.join('/')+' '+st.turn+' '+st.castling+' '+st.ep;
+}
+function insufficientMaterial(st){ // FIDE 自动和棋的子力配置
+  const men=[];for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=st.board[r][f];if(p&&p.toLowerCase()!=='k')men.push({p,r,f});}
+  if(men.length===0)return true; // K vs K
+  if(men.length===1&&/^(b|n)$/i.test(men[0].p))return true; // K+B/N vs K
+  if(men.length===2&&men.every(x=>/^b$/i.test(x.p))){ // 双方各一象且同色格
+    const c0=(men[0].r+men[0].f)%2,c1=(men[1].r+men[1].f)%2;
+    const w=men.filter(x=>x.p==='B').length;
+    if(c0===c1&&w===1)return true;
+  }
+  return false;
+}
+function gameStatus(st,history){
+  const moves=legalMoves(st);
+  if(!moves.length){
+    if(inCheck(st,st.turn)){ // 将杀：行棋方被将死，对方获胜
+      const winner=st.turn==='w'?'b':'w';
+      return {over:true,type:'mate',winner,title:'将杀',sub:(winner==='w'?'白方':'黑方')+'获胜'};
+    }
+    return {over:true,type:'stalemate',winner:null,title:'逼和',sub:'和棋 · 无子可动'};
+  }
+  if(insufficientMaterial(st))return {over:true,type:'insufficient',winner:null,title:'子力不足',sub:'和棋 · 无法将杀'};
+  if((st.half||0)>=100)return {over:true,type:'fifty',winner:null,title:'50 回合规则',sub:'和棋 · 连续 100 半回合无吃子无兵动'};
+  const key=boardKey(st);
+  if((history||[]).filter(k=>k===key).length>=3)return {over:true,type:'repetition',winner:null,title:'三次重复局面',sub:'和棋'};
+  return null;
+}
 
 function pseudoMoves(st){
   const white=st.turn==='w'; const out=[]; const b=st.board;
@@ -331,9 +385,13 @@ function pseudoMoves(st){
 }
 function applyMove(st,m){
   const b=st.board,[fr,ff]=sq2rc(m.from),[tr,tf]=sq2rc(m.to);
-  const p=b[fr][ff]; b[tr][tf]=m.promo?(st.turn==='w'?m.promo.toUpperCase():m.promo):p; b[fr][ff]='';
+  const p=b[fr][ff],captured=!!b[tr][tf];
+  b[tr][tf]=m.promo?(st.turn==='w'?m.promo.toUpperCase():m.promo):p; b[fr][ff]='';
   // 吃过路兵
-  if(p.toLowerCase()==='p'&&m.to===st.ep&&ff!==tf) b[fr][tf]='';
+  if(p.toLowerCase()==='p'&&m.to===st.ep&&ff!==tf){ b[fr][tf]=''; }
+  // 半回合钟：吃子或兵动清零，否则 +1；黑方走完回合计 +1
+  const half=(p.toLowerCase()==='p'||captured||(p.toLowerCase()==='p'&&m.to===st.ep&&ff!==tf))?0:(st.half||0)+1;
+  const full=(st.turn==='b')?(st.full||1)+1:(st.full||1);
   // 易位车
   if(m.castle){ if(m.castle==='K'){b[0][5]=b[0][7];b[0][7]='';} if(m.castle==='Q'){b[0][3]=b[0][0];b[0][0]='';}
     if(m.castle==='k'){b[7][5]=b[7][7];b[7][7]='';} if(m.castle==='q'){b[7][3]=b[7][0];b[7][0]='';} }
@@ -346,7 +404,7 @@ function applyMove(st,m){
   // 过路兵格
   let ep='-';
   if(p.toLowerCase()==='p'&&Math.abs(tr-fr)===2)ep=rc2sq((tr+fr)/2,ff);
-  return {board:b,turn:st.turn==='w'?'b':'w',castling:cs,ep};
+  return {board:b,turn:st.turn==='w'?'b':'w',castling:cs,ep,half,full};
 }
 function legalMoves(st){
   const out=[];
@@ -390,7 +448,7 @@ function sanOf(st,m){
 
 /* ===== 应用状态 ===== */
 const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:false,
-  analysis:null,inCheck:false,last:null,busy:false};
+  analysis:null,inCheck:false,last:null,busy:false,keys:[boardKey(parseFen(START))],over:null};
 const $=id=>document.getElementById(id),boardEl=$('board'),svg=$('arrow');
 let engine=null,engineReady=false,engineToken=0;
 
@@ -444,6 +502,21 @@ function drawArrow(){
 function updateTurn(){const w=state.cur.turn==='w';$('turnDot').className='dot '+(w?'w':'b');$('turnText').textContent=(w?'白方':'黑方')+'走';}
 function setStatus(t,cls){$('status').className='status'+(cls?' '+cls:'');$('status').textContent=t;}
 
+function refreshGameOver(){
+  state.over=gameStatus(state.cur,state.keys);
+  const el=$('gameover');
+  if(!state.over){el.hidden=true;return;}
+  const o=state.over,draw=!o.winner;
+  el.hidden=false;
+  el.className='gameover '+(o.winner==='w'?'whitewin':o.winner==='b'?'blackwin':'draw');
+  $('goIcon').innerHTML= o.winner==='w'?'<img src="piece/wK.svg" alt="">'
+                       : o.winner==='b'?'<img src="piece/bK.svg" alt="">'
+                       : '<span class="half">½</span>';
+  $('goTitle').textContent=o.title;
+  $('goSub').textContent=o.sub;
+  setStatus(o.winner?o.title+' · '+o.sub:o.sub,o.winner?'ok':'');
+}
+
 function onSquare(sq){
   if(state.busy)return;
   if(!state.selected){state.selected=sq;setStatus('已选 '+sq+'，点击目标格');renderBoard();return;}
@@ -453,17 +526,20 @@ function onSquare(sq){
   if(!m){setStatus('非法着法','err');renderBoard();return;}
   const san=sanOf(state.cur,m);
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
+  state.keys.push(boardKey(state.cur));
   state.last={from,to};state.analysis=null;state.inCheck=inCheck(state.cur,state.cur.turn);
   $('moves').value=state.moves.join(' ');
-  setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();quickEval();
+  setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();
+  refreshGameOver();quickEval();
 }
 function rebuild(fen,moves){
   let st;try{st=parseFen(fen||START);}catch(e){st=parseFen(START);}
-  const good=[];
-  for(const u of moves){const m=moveFromUci(st,u);if(!m)break;st=applyMove(st,m);good.push(uciOf(m));}
-  state.baseFen=fen||START;state.moves=good;state.cur=st;
+  const good=[],keys=[boardKey(st)];
+  for(const u of moves){const m=moveFromUci(st,u);if(!m)break;st=applyMove(st,m);good.push(uciOf(m));keys.push(boardKey(st));}
+  state.baseFen=fen||START;state.moves=good;state.cur=st;state.keys=keys;
   state.analysis=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
-  $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();quickEval();
+  $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();
+  refreshGameOver();quickEval();
   return good.length;
 }
 
@@ -512,7 +588,7 @@ function runSearch(fen,depth,mpv,onDone){
 /* 客观评估优势条（lichess 风格）：局面一变化就实时算一次 */
 const QDEPTH=10;
 function quickEval(){
-  if(!engineReady||state.busy)return;
+  if(!engineReady||state.busy||state.over)return;
   const fen=toFen(state.cur),turn=state.cur.turn;
   runSearch(fen,QDEPTH,1,lines=>{
     if(!lines)return;
@@ -554,6 +630,7 @@ function setEval(whiteCp,mateStep){
 function analyze(){
   if(state.busy)return;
   if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
+  if(state.over){state.analysis={over:true};renderResult();renderBoard();return;}
   const ls=legalMoves(state.cur);
   if(!ls.length){state.analysis={over:true};renderResult();renderBoard();return;}
   state.busy=true;$('go').disabled=true;
@@ -605,7 +682,14 @@ function renderResult(){
   const box=$('result');
   if(!state.analysis){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>';return;}
   const a=state.analysis;
-  if(a.over){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">对局已结束<br>没有可走的着法</div>';return;}
+  if(a.over){
+    const o=state.over;
+    box.innerHTML=o?`<div class="empty"><img class="big" src="piece/${o.winner==='w'?'wK':o.winner==='b'?'bK':'bP'}.svg" alt="">
+      <div style="font-size:22px;font-weight:800;color:#fff;margin-bottom:6px">${o.title}</div>${o.sub}<br>
+      <span style="font-size:12px">对局结束，无需继续计算</span></div>`
+      :'<div class="empty"><img class="big" src="piece/bP.svg" alt="">对局已结束<br>没有可走的着法</div>';
+    return;
+  }
   const b=a.best;
   let pct=Math.max(-1,Math.min(1,b.whiteCp/400));
   const fw=Math.abs(pct)*50;
@@ -653,7 +737,7 @@ document.querySelectorAll('.presets button').forEach(b=>b.onclick=()=>{$('moves'
 window.addEventListener('resize',()=>drawArrow());
 
 // 启动
-updateTurn();renderBoard();initEngine();
+updateTurn();renderBoard();refreshGameOver();initEngine();
 </script>
 </body>
 </html>
