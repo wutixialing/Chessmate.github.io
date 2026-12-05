@@ -174,6 +174,31 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
   color:#ffb9a5;padding:12px;border-radius:8px;font-size:13px}
 .status{font-size:12px;color:var(--muted);min-height:17px;margin-top:8px}
 .status.ok{color:var(--green)} .status.err{color:var(--danger)}
+/* 着法评注（chess.com 风格） */
+.btn-blue{background:#3a7ebf!important;color:#fff!important;font-weight:700!important}
+.btn-blue:hover{background:#4a90d9!important}
+.revlegend{display:flex;flex-wrap:wrap;gap:9px 14px;font-size:11px;color:var(--muted);margin-bottom:14px}
+.revlegend span{display:inline-flex;align-items:center;gap:5px}
+.revtable{width:100%;border-collapse:collapse;font-size:13px}
+.revtable th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.revtable td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.revno{color:var(--muted);width:34px;font-variant-numeric:tabular-nums}
+.revmove{font-family:ui-monospace,monospace;font-weight:700;font-size:14px}
+.revmove.mw{color:#fff}.revmove.mb{color:#d7d7d7}
+.revempty{display:inline-block;min-width:12px}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;
+  padding:0 5px;margin-left:6px;border-radius:5px;font-size:11px;font-weight:800;font-family:Arial,sans-serif;vertical-align:middle}
+.badge.brilliant{background:#1c7ed6;color:#fff}
+.badge.good{background:#2f9e44;color:#fff}
+.badge.best{background:#409c3a;color:#fff;min-width:18px}
+.badge.inacc{background:#c9a227;color:#1a1a1a}
+.badge.mistake{background:#e8933a;color:#1a1a1a}
+.badge.blunder{background:#e05252;color:#fff}
+.revsum{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.revsum b{color:var(--text)}
+.revprog{padding:46px 12px;text-align:center;color:var(--muted);font-size:14px}
+.revprog .bar2{height:8px;border-radius:5px;background:var(--panel2);max-width:340px;margin:16px auto 0;overflow:hidden}
+.revprog .bar2 i{display:block;height:100%;background:var(--blue);transition:width .2s}
 .note{font-size:11px;color:var(--muted);margin-top:20px;line-height:1.7;border-top:1px solid var(--line);padding-top:14px}
 </style>
 </head>
@@ -252,6 +277,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
           <div class="setting-row"><span>候选数</span><select id="multipv"><option>3</option><option selected>5</option><option>8</option></select></div>
         </div>
         <button class="btn btn-green go-btn" id="go">⚡ 计算最佳走法</button>
+        <button class="btn btn-blue go-btn" id="reviewBtn" style="margin-top:8px">📝 chess.com 着法评注</button>
         <div class="hint">引擎在浏览器本地运行（Stockfish 19 WASM），无需服务器、不上传局面。首次加载约 2MB。</div>
       </div>
     </div>
@@ -260,7 +286,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步（Skill Level + 深度控制强弱）。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步（Skill Level + 深度控制强弱）。<b>着法评注</b>：点「chess.com 着法评注」逐着评级（!! 妙手 / ! 好棋 / ✓ 不错 / ?! 不准确 / ? 失误 / ?? 败着），依据走子前后分差与弃子检测。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -473,6 +499,7 @@ function sanOf(st,m){
 /* ===== 应用状态 ===== */
 const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:false,
   analysis:null,inCheck:false,last:null,busy:false,keys:[boardKey(parseFen(START))],over:null,
+  review:null,
   play:{active:false,color:'w',level:3,thinking:false}};
 const PLAY_LEVELS={1:{depth:2,skill:0},2:{depth:4,skill:4},3:{depth:6,skill:8},
                   4:{depth:9,skill:14},5:{depth:13,skill:20}};
@@ -585,7 +612,7 @@ function computerTurn(){
     const san=sanOf(state.cur,m);
     state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
     state.keys.push(boardKey(state.cur));
-    state.last={from:m.from,to:m.to};state.analysis=null;
+    state.last={from:m.from,to:m.to};state.analysis=null;state.review=null;
     state.inCheck=inCheck(state.cur,state.cur.turn);
     $('moves').value=state.moves.join(' ');
     updateTurn();renderResult();renderBoard();refreshGameOver();
@@ -608,7 +635,7 @@ function onSquare(sq){
   const san=sanOf(state.cur,m);
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
   state.keys.push(boardKey(state.cur));
-  state.last={from,to};state.analysis=null;state.inCheck=inCheck(state.cur,state.cur.turn);
+  state.last={from,to};state.analysis=null;state.review=null;state.inCheck=inCheck(state.cur,state.cur.turn);
   $('moves').value=state.moves.join(' ');
   setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();
   refreshGameOver();
@@ -623,7 +650,7 @@ function rebuild(fen,moves,keepPlay){
   const good=[],keys=[boardKey(st)];
   for(const u of moves){const m=moveFromUci(st,u);if(!m)break;st=applyMove(st,m);good.push(uciOf(m));keys.push(boardKey(st));}
   state.baseFen=fen||START;state.moves=good;state.cur=st;state.keys=keys;
-  state.analysis=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
+  state.analysis=null;state.review=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
   $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();
   refreshGameOver();quickEval();
   return good.length;
@@ -739,8 +766,136 @@ function setEval(whiteCp,mateStep){
   $('winTag').textContent=wPct+' / '+bPct;
 }
 
+/* ===== chess.com 风格着法评注 =====
+   逐着比较“走子前该方的引擎最佳分”与“走子后引擎分”，按分数损失(loss)分类：
+   !! 妙手 / ! 好棋 / ✓ 不错 / ?! 不准确 / ? 失误 / ?? 败着
+   另用弃子检测把“弃子但评估不降”标为妙手。 */
+const PV={p:1,n:3,b:3,r:5,q:9,k:0};
+function materialOf(st,color){
+  let s=0;for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=st.board[r][f];
+    if(p&&isWhite(p)===(color==='w'))s+=PV[p.toLowerCase()]||0;}return s;
+}
+function evalCpFromLines(lines,turn){
+  let best=null,bd=-1;
+  for(const l of lines){
+    const sc=l.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);if(!sc)continue;
+    const di=l.match(/\bdepth\s+(\d+)/);const d=di?+di[1]:0;
+    if(d>=bd){bd=d;best=sc;}
+  }
+  if(!best)return null;
+  const kind=best[1],val=+best[2];
+  let cp = kind==='mate' ? (val>0?100000-val*100:-100000+Math.abs(val)*100) : val;
+  cp = Math.max(-1000,Math.min(1000,cp)); // 将杀分数截断，避免损失值爆炸
+  return turn==='w'?cp:-cp; // 统一成白方视角 cp
+}
+function classifyMove(loss,sac,gain){
+  // loss / gain 单位均为 centipawn（cp）
+  if(sac&&gain>=-40)return {sym:'!!',cls:'brilliant',label:'妙手'};
+  if(loss<=20)return {sym:'✓',cls:'excellent',label:'不错'};
+  if(loss<=50)return {sym:'!',cls:'great',label:'好棋'};
+  if(loss<=100)return {sym:'',cls:'good',label:'尚可'};
+  if(loss<=200)return {sym:'?!',cls:'inacc',label:'不准确'};
+  if(loss<=400)return {sym:'?',cls:'mistake',label:'失误'};
+  return {sym:'??',cls:'blunder',label:'败着'};
+}
+function startReview(){
+  if(state.busy){setStatus('请等待当前分析完成','err');return;}
+  if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
+  if(!state.moves.length){setStatus('当前没有着法可评注，请先走棋或载入棋谱','err');return;}
+  state.busy=true;$('reviewBtn').disabled=true;$('go').disabled=true;
+  // 重建每一步的局面序列（含走子前局面、走子方、弃子标记）
+  let st;try{st=parseFen(state.baseFen);}catch(e){st=parseFen(START);}
+  const steps=[];
+  for(let i=0;i<state.moves.length;i++){
+    const m=moveFromUci(st,state.moves[i]);if(!m)break;
+    const before=JSON.parse(JSON.stringify(st)),mover=st.turn;
+    const san=sanOf(st,m);
+    const [fr,ff]=sq2rc(m.from),[tr,tf]=sq2rc(m.to);
+    const piece=st.board[fr][ff],taken=st.board[tr][tf];
+    // 弃子：主动送掉价值≥3的子且换回价值明显更少（不含兵升变）
+    const sac=!!piece&&!m.promo&&PV[piece.toLowerCase()]>=3&&PV[piece.toLowerCase()]-(taken?PV[taken.toLowerCase()]:0)>=2;
+    steps.push({before,san,mover,sac});
+    st=applyMove(st,m);
+  }
+  const total=steps.length*2; // 每步：走子前局面 + 走子后局面
+  const myReview={steps,rows:[],done:0,total,finished:false};
+  state.review=myReview;
+  renderReview();
+  const depth=11;
+  const scores=[];let idx=0;
+  const next=()=>{
+    if(state.review!==myReview)return; // 局面已变化，放弃本次评注
+    if(idx>=steps.length){finishReview(scores,depth,myReview);return;}
+    const s=steps[idx],beforeFen=toFen(s.before),afterSt=applyMove(JSON.parse(JSON.stringify(s.before)),moveFromUci(s.before,state.moves[idx]));
+    runSearch(beforeFen,depth,1,linesB=>{
+      if(state.review!==myReview)return;
+      const cpB=evalCpFromLines(linesB,s.mover);
+      runSearch(toFen(afterSt),depth,1,linesA=>{
+        if(state.review!==myReview)return;
+        const cpA=evalCpFromLines(linesA,s.mover==='w'?'b':'w'); // cpB/cpA 均为白方视角
+        const beforeMover=s.mover==='w'?(cpB||0):-(cpB||0); // 走子方视角：走子前
+        const afterMover =s.mover==='w'?(cpA||0):-(cpA||0);   // 走子方视角：走子后
+        const gain=afterMover-beforeMover;                    // 走子方获得（负=损失，单位兵）
+        const loss=Math.max(0,-gain);
+        scores[idx]={cpB,cpA,beforeMover,afterMover,gain,loss};
+        idx++;myReview.done=idx*2;renderReview();
+        setTimeout(next,0);
+      });
+    });
+  };
+  setTimeout(next,30);
+}
+function finishReview(scores,depth,R){
+  if(state.review!==R)return;
+  const c={};
+  R.rows=R.steps.map((s,i)=>{
+    const sc=scores[i]||{loss:0,gain:0,beforeMover:0,afterMover:0};
+    const cls=classifyMove(sc.loss,s.sac,sc.gain);
+    c[cls.cls]=(c[cls.cls]||0)+1;
+    return {no:i+1,san:s.san,mover:s.mover,...cls,loss:sc.loss,
+            evalB:(sc.beforeMover/100).toFixed(1),evalA:(sc.afterMover/100).toFixed(1)};
+  });
+  R.counts=c;R.done=R.total;R.finished=true;
+  state.busy=false;$('reviewBtn').disabled=false;$('go').disabled=false;
+  renderReview();setStatus('评注完成 · 共 '+R.rows.length+' 步','ok');
+}
+function badgeHtml(r){
+  if(!r)return '';
+  const cls=r.cls,loss=r.loss.toFixed(1);
+  const tip=r.label+' · 评估损失 '+loss+' 兵'+(r.sym==='!!'?' · 弃子妙手':'');
+  const sym=r.sym||'·';
+  return `<span class="revmove ${r.mover==='w'?'mw':'mb'}">${r.san}</span><span class="badge ${cls}" title="${tip}">${sym}</span>`;
+}
+function renderReview(){
+  const box=$('result'),R=state.review;
+  if(!R){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">点击「chess.com 着法评注」<br>为每一步棋打上质量标签</div>';return;}
+  if(!R.finished){
+    const pct=Math.round(R.done/R.total*100);
+    box.innerHTML=`<div class="revprog"><div style="font-size:22px;font-weight:800;color:var(--blue)">正在评注…</div>
+      <div style="margin-top:8px">已分析 ${Math.floor(R.done/2)} / ${R.steps.length} 步</div>
+      <div class="bar2"><i style="width:${pct}%"></i></div></div>`;return;
+  }
+  let rows='';
+  for(let i=0;i<R.rows.length;i+=2){
+    const w=R.rows[i],b=R.rows[i+1];
+    rows+=`<tr><td class="revno">${i/2+1}</td><td>${badgeHtml(w)}</td><td>${badgeHtml(b)}</td></tr>`;
+  }
+  const names={brilliant:'妙手',great:'好棋',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
+  const sum=Object.keys(R.counts).map(k=>`<span>${names[k]} <b>${R.counts[k]}</b></span>`).join('');
+  box.innerHTML=`
+    <div class="stitle"><span>着法评注 · chess.com 风格</span><span>共 ${R.rows.length} 步</span></div>
+    <div class="revlegend">
+      <span><i class="badge brilliant">!!</i>妙手</span><span><i class="badge great">!</i>好棋</span>
+      <span><i class="badge excellent">✓</i>不错</span><span><i class="badge inacc">?!</i>不准确</span>
+      <span><i class="badge mistake">?</i>失误</span><span><i class="badge blunder">??</i>败着</span>
+    </div>
+    <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="revsum">${sum}</div>
+    <div class="hint">依据 Stockfish 深度 11 分析每步走子前后的局面分差（单位：兵），并检测弃子妙手。将鼠标停在标签上可看损失值。此为客观引擎评注，与风格偏好无关。</div>`;
+}
 function analyze(){
   if(state.busy)return;
+  state.review=null; // 切回深度分析视图
   if(state.play.active){setStatus('对弈中请勿使用分析，先退出对弈','err');return;}
   if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
   if(state.over){state.analysis={over:true};renderResult();renderBoard();return;}
@@ -792,6 +947,7 @@ function finish(lines,depth){
 }
 
 function renderResult(){
+  if(state.review){renderReview();return;}
   const box=$('result');
   if(!state.analysis){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>';return;}
   const a=state.analysis;
@@ -830,6 +986,7 @@ function renderResult(){
 
 /* ===== 事件 ===== */
 $('go').onclick=analyze;
+$('reviewBtn').onclick=startReview;
 $('depth').oninput=()=>$('depthV').textContent=$('depth').value;
 $('btnFlip').onclick=()=>{state.flipped=!state.flipped;renderBoard();};
 $('btnUndo').onclick=()=>{
