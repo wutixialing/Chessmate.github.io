@@ -514,14 +514,27 @@ const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:fa
   autoRows:[],autoCounts:{},autoPending:null,lastEvalCp:null,showAuto:true,
   // 自动最佳走法：每次局面变化随 quickEval 一起算出，箭头+结果区显示
   autoBest:null,
-  // 棋子右上角评注徽章：{落点格子: {sym,cls}}
-  moveBadges:{},
+  // 棋子右上角评注徽章：stepBadges={着法索引:{sym,cls}}，moveBadges={落点格:{sym,cls}}
+  stepBadges:{},moveBadges:{},
   play:{active:false,color:'w',level:3,thinking:false}};
 const PLAY_LEVELS={1:{depth:2,skill:0},2:{depth:4,skill:4},3:{depth:6,skill:8},
                   4:{depth:9,skill:14},5:{depth:13,skill:20}};
 const $=id=>document.getElementById(id),boardEl=$('board'),svg=$('arrow');
 let engine=null,engineReady=false,engineToken=0;
 
+/* 根据每步评注（stepBadges）重建棋盘徽章：每枚棋子显示它走到当前格的那一步的评注 */
+function rebuildBoardBadges(){
+  const badges={};
+  // 顺序重现每一步，把落点格映射到该步评注；后面的走子会覆盖前面（同格被重新占据）
+  let st;try{st=parseFen(state.baseFen);}catch(e){st=parseFen(START);}
+  for(let i=0;i<state.moves.length;i++){
+    const m=moveFromUci(st,state.moves[i]);if(!m)break;
+    const b=state.stepBadges[i];
+    if(b&&b.sym)badges[m.to]=b; // 只标有符号的（"尚可"无符号不显示）
+    st=applyMove(st,m);
+  }
+  state.moveBadges=badges;
+}
 function renderBoard(){
   boardEl.innerHTML='';
   for(let row=0;row<8;row++)for(let col=0;col<8;col++){
@@ -687,9 +700,14 @@ function rebuild(fen,moves,keepPlay){
   state.baseFen=fen||START;state.moves=good;state.cur=st;state.keys=keys;
   state.analysis=null;state.review=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
   // 局面整体更换：重置自动评注与最佳走法，重新以本局面为基准
-  state.autoRows=[];state.autoCounts={};state.autoPending=null;state.lastEvalCp=null;state.autoBest=null;state.moveBadges={};
+  state.autoRows=[];state.autoCounts={};state.autoPending=null;state.lastEvalCp=null;state.autoBest=null;
+  state.stepBadges={};state.moveBadges={};
   $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();
-  refreshGameOver();quickEval();
+  refreshGameOver();
+  // 载入棋谱（非对弈中）后自动全量评注，逐格显示徽章；空局面只做实时评估
+  if(good.length&&!state.play.active&&!state.over&&engineReady)
+    quickEval(()=>startReview());
+  else quickEval();
   return good.length;
 }
 
@@ -807,10 +825,9 @@ function quickEval(done){
       state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
         evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
       state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
-      // 棋子右上角徽章：只标最新一步（有符号才显示），落点为棋子所在格
-      state.moveBadges={};
-      if(cls.sym&&p.to)state.moveBadges[p.to]={sym:cls.sym,cls:cls.cls};
-      renderBoard();
+      // 记录本步评注并重建棋盘徽章（每枚棋子显示它走到当前格那步的评注）
+      if(p.idx!=null)state.stepBadges[p.idx]={sym:cls.sym,cls:cls.cls};
+      rebuildBoardBadges();renderBoard();
       if(!state.review&&!state.analysis&&state.showAuto)renderAutoView();
     }
     state.lastEvalCp=whiteCp; // 缓存当前局面分，供下一步对比
@@ -834,7 +851,8 @@ function isSacrifice(st,m){
 }
 function stageAuto(st,m,san){
   if(!state.showAuto)return;
-  state.autoPending={mover:st.turn,san,to:m.to,sac:isSacrifice(st,m)};
+  // stageAuto 在 state.moves.push() 之前调用，本步即将写入的索引就是当前 length
+  state.autoPending={mover:st.turn,san,to:m.to,idx:state.moves.length,sac:isSacrifice(st,m)};
 }
 /* 终局那步 quickEval 会跳过，在这里补上评注 */
 function flushAutoOnOver(){
@@ -846,9 +864,8 @@ function flushAutoOnOver(){
   else cls={sym:'?!',cls:'inacc',label:'不准确'};
   state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss:0});
   state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
-  state.moveBadges={};
-  if(cls.sym&&p.to)state.moveBadges[p.to]={sym:cls.sym,cls:cls.cls};
-  renderBoard();
+  if(p.idx!=null)state.stepBadges[p.idx]={sym:cls.sym,cls:cls.cls};
+  rebuildBoardBadges();renderBoard();
 }
 function renderAutoView(){
   const box=$('result'),rows=state.autoRows,best=state.autoBest;
@@ -1002,6 +1019,10 @@ function finishReview(scores,depth,R){
   });
   R.counts=c;R.done=R.total;R.finished=true;
   state.busy=false;
+  // 全量评注结果写入每步徽章并重建棋盘（每枚棋子显示走到当前格那步的评注）
+  state.stepBadges={};
+  R.rows.forEach((r,i)=>{state.stepBadges[i]={sym:r.sym,cls:r.cls};});
+  rebuildBoardBadges();renderBoard();
   renderReview();setStatus('评注完成 · 共 '+R.rows.length+' 步','ok');
 }
 function badgeHtml(r){
