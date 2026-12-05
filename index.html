@@ -49,6 +49,9 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
   font-family:Arial,sans-serif;line-height:1;pointer-events:none;z-index:3}
 .evalpct.wpct{top:5px;color:#1a1a1a}
 .evalpct.bpct{bottom:5px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.85)}
+/* 对弈模式：不显示任何引擎评估信息（保持占位避免棋盘跳动） */
+body.playing .evalbar{visibility:hidden}
+body.playing .evaltag{visibility:hidden}
 #board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);
   grid-template-rows:repeat(8,1fr);
   width:100%;aspect-ratio:1;border-radius:5px;overflow:hidden;user-select:none;
@@ -263,7 +266,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
           <button class="btn btn-green" id="btnPlay">开始对弈</button>
           <button class="btn" id="btnPlayReset" disabled>重开此局</button>
         </div>
-        <div class="hint" id="playHint">开始后你走一步、电脑自动应一步。棋力 1–5 对应不同思考深度。正式对弈不可悔棋，退出对弈后恢复。</div>
+        <div class="hint" id="playHint">开始后你走一步、电脑自动应一步。电脑始终全力应战（Skill 20，不放水），档位 1–5 仅调整思考深度。对弈中不显示任何最佳走法提示、不评注、不可悔棋；退出对弈后恢复。</div>
       </div>
 
       <div class="card" style="margin-top:18px">
@@ -296,7 +299,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">走一步后自动显示最佳走法<br>着法会同时用箭头标在棋盘上</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步（Skill Level + 深度控制强弱）。<b>自动最佳走法</b>：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：每走一步自动逐着评级（!! 妙手 / ! 好棋 / ✓ 不错 / ? 失误 / ?? 败着），无需点按钮。<b>对弈禁悔棋</b>：正式对弈中悔棋按钮禁用，退出后恢复。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法、不评注、不悔棋，退出后恢复。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：每走一步自动评级（!! 妙手 / ! 好棋 / ✓ 不错 / ? 失误 / ?? 败着），棋盘只显示<b>最新一步</b>的徽章。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -517,21 +520,26 @@ const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:fa
   // 棋子右上角评注徽章：stepBadges={着法索引:{sym,cls}}，moveBadges={落点格:{sym,cls}}
   stepBadges:{},moveBadges:{},
   play:{active:false,color:'w',level:3,thinking:false}};
-const PLAY_LEVELS={1:{depth:2,skill:0},2:{depth:4,skill:4},3:{depth:6,skill:8},
-                  4:{depth:9,skill:14},5:{depth:13,skill:20}};
+/* 对弈棋力档位仅控制思考深度（越快越浅），Skill 恒为 20 —— 电脑始终全力，不放水 */
+const PLAY_LEVELS={1:{depth:6,skill:20},2:{depth:8,skill:20},3:{depth:10,skill:20},
+                  4:{depth:12,skill:20},5:{depth:16,skill:20}};
 const $=id=>document.getElementById(id),boardEl=$('board'),svg=$('arrow');
 let engine=null,engineReady=false,engineToken=0;
 
-/* 根据每步评注（stepBadges）重建棋盘徽章：每枚棋子显示它走到当前格的那一步的评注 */
+/* 重建棋盘徽章：只展示最新一步的评注徽章，贴在该步落点棋子右上角 */
 function rebuildBoardBadges(){
   const badges={};
-  // 顺序重现每一步，把落点格映射到该步评注；后面的走子会覆盖前面（同格被重新占据）
-  let st;try{st=parseFen(state.baseFen);}catch(e){st=parseFen(START);}
-  for(let i=0;i<state.moves.length;i++){
-    const m=moveFromUci(st,state.moves[i]);if(!m)break;
-    const b=state.stepBadges[i];
-    if(b&&b.sym)badges[m.to]=b; // 只标有符号的（"尚可"无符号不显示）
-    st=applyMove(st,m);
+  const n=state.moves.length;
+  if(n){
+    // 顺序重现到倒数第二步，单独取最后一步的落点
+    let st;try{st=parseFen(state.baseFen);}catch(e){st=parseFen(START);}
+    for(let i=0;i<n-1;i++){
+      const m=moveFromUci(st,state.moves[i]);if(!m)break;
+      st=applyMove(st,m);
+    }
+    const lastM=moveFromUci(st,state.moves[n-1]);
+    const b=state.stepBadges[n-1];
+    if(lastM&&b&&b.sym)badges[lastM.to]=b; // 只标有符号的（"尚可"无符号不显示）
   }
   state.moveBadges=badges;
 }
@@ -553,7 +561,7 @@ function renderBoard(){
     if(state.selected===sq)d.classList.add('sel');
     if(state.last&&(state.last.from===sq||state.last.to===sq))d.classList.add('last');
     const bhi=state.autoBest||(state.analysis&&!state.analysis.over&&state.analysis.best);
-    if(!state.over&&bhi&&(bhi.from===sq||bhi.to===sq))d.classList.add('best');
+    if(!state.over&&!state.play.active&&bhi&&(bhi.from===sq||bhi.to===sq))d.classList.add('best');
     if(state.inCheck&&p===(state.cur.turn==='w'?'K':'k'))d.classList.add('check');
     d.onclick=()=>onSquare(sq);
     boardEl.appendChild(d);
@@ -565,7 +573,7 @@ function sqPos(sq,cell){const f=FILES.indexOf(sq[0]),r=+sq[1]-1;
   return{x:(col+.5)*cell,y:(row+.5)*cell};}
 function drawArrow(){
   svg.innerHTML='';
-  if(state.over)return;
+  if(state.over||state.play.active)return; // 对弈中不显示任何走法指导
   const b=state.autoBest||(state.analysis&&!state.analysis.over&&state.analysis.best);
   if(!b||!b.from||!b.to)return;
   const cell=boardEl.clientWidth/8;
@@ -591,7 +599,7 @@ function drawArrow(){
 }
 function updateBestHighlight(){
   document.querySelectorAll('.sq.best').forEach(el=>el.classList.remove('best'));
-  if(state.over)return;
+  if(state.over||state.play.active)return;
   const b=state.autoBest||(state.analysis&&!state.analysis.over&&state.analysis.best);
   if(!b||!b.from||!b.to)return;
   [b.from,b.to].forEach(sq=>{const el=boardEl.querySelector('.sq[data-sq="'+sq+'"]');if(el)el.classList.add('best');});
@@ -616,28 +624,40 @@ function refreshGameOver(){
 
 /* ===== 人机对弈 ===== */
 function playStatus(text,cls){$('playHint').textContent=text;$('playHint').style.color=cls==='err'?'var(--danger)':cls==='ok'?'var(--green)':'';}
+function clearGuidance(){ // 对弈中：清除所有最佳走法提示与评注徽章
+  state.autoBest=null;state.analysis=null;state.review=null;
+  state.autoRows=[];state.autoCounts={};state.autoPending=null;state.lastEvalCp=null;
+  state.stepBadges={};state.moveBadges={};
+  svg.innerHTML='';
+  boardEl.querySelectorAll('.sq.best').forEach(el=>el.classList.remove('best'));
+}
 function startPlay(){
   if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
   state.play.color=$('playColor').value;
   state.play.level=+$('playLevel').value;
   state.play.active=true;state.play.thinking=false;
   state.flipped=(state.play.color==='b'); // 我执黑则翻转棋盘
+  document.body.classList.add('playing');
   $('btnPlay').disabled=true;$('btnPlayReset').disabled=false;$('btnUndo').disabled=true;
+  clearGuidance();
   rebuild(START,[],true);
-  playStatus('对弈中 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走 · 正式对局不可悔棋','ok');
+  playStatus('对弈中 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走 · 无提示、不可悔棋','ok');
   if(state.play.color==='b')computerTurn(); // 我执黑，电脑先走
 }
 function resetPlay(){
   if(!state.play.active)return;
   state.play.thinking=false;state.flipped=(state.play.color==='b');
+  clearGuidance();
   rebuild(START,[],true);
   playStatus('已重开 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走','ok');
   if(state.play.color==='b')computerTurn();
 }
 function stopPlay(){
   state.play.active=false;state.play.thinking=false;
+  document.body.classList.remove('playing');
   $('btnPlay').disabled=false;$('btnPlayReset').disabled=true;$('btnUndo').disabled=false;
   playStatus('已退出对弈 · 可摆局面或用计算器分析');
+  renderBoard();renderResult();quickEval(); // 退出后恢复提示与评注
 }
 function computerTurn(){
   if(!state.play.active||state.over)return;
@@ -645,24 +665,23 @@ function computerTurn(){
   state.play.thinking=true;state.busy=true;
   playStatus('电脑思考中…');
   const cfg=PLAY_LEVELS[state.play.level]||PLAY_LEVELS[3];
-  const fen=toFen(state.cur),turn=state.cur.turn;
-  engineMove(fen,cfg.depth,cfg.skill,uci=>{
+  const fen=toFen(state.cur);
+  // 对弈中电脑始终全力：Skill 20 + 固定深搜，绝不故意放水
+  engineMove(fen,cfg.depth,20,uci=>{
     state.play.thinking=false;state.busy=false;
     if(!state.play.active)return;
     if(!uci){playStatus('电脑无棋可走','err');return;}
     const m=moveFromUci(state.cur,uci);
     if(!m){playStatus('电脑着法异常','err');return;}
     const san=sanOf(state.cur,m);
-    stageAuto(state.cur,m,san);
     state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
     state.keys.push(boardKey(state.cur));
     state.last={from:m.from,to:m.to};state.analysis=null;state.review=null;state.autoBest=null;state.moveBadges={};
     state.inCheck=inCheck(state.cur,state.cur.turn);
     $('moves').value=state.moves.join(' ');
-    updateTurn();renderResult();renderBoard();refreshGameOver();flushAutoOnOver();
+    updateTurn();renderResult();renderBoard();refreshGameOver();
     if(state.over){playStatus(state.over.title+' · '+state.over.sub,state.over.winner?'ok':'');return;}
     playStatus('电脑走了 '+san+' · 轮到你','ok');
-    quickEval();
   });
 }
 function endPlayIfOver(){
@@ -677,7 +696,7 @@ function onSquare(sq){
   const m=legalMoves(state.cur).find(x=>x.from===from&&x.to===to);
   if(!m){setStatus('非法着法','err');renderBoard();return;}
   const san=sanOf(state.cur,m);
-  stageAuto(state.cur,m,san);
+  if(!state.play.active)stageAuto(state.cur,m,san); // 对弈中不评注、不给提示
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
   state.keys.push(boardKey(state.cur));
   state.last={from,to};state.analysis=null;state.review=null;state.autoBest=null;state.moveBadges={};state.inCheck=inCheck(state.cur,state.cur.turn);
@@ -686,10 +705,8 @@ function onSquare(sq){
   refreshGameOver();flushAutoOnOver();
   if(state.play.active){
     if(state.over){endPlayIfOver();return;}
-    // 先给玩家刚走这步自动评注（缓存上一步分），完成后再让电脑走，避免两步评注串台
-    if(state.cur.turn!==state.play.color&&state.showAuto)quickEval(()=>{if(state.play.active&&!state.over)computerTurn();});
-    else if(state.cur.turn!==state.play.color)computerTurn();
-    else quickEval();
+    // 对弈中直接让电脑走，不调用 quickEval（那会暴露最佳走法）
+    if(state.cur.turn!==state.play.color)computerTurn();
   }else quickEval();
 }
 function rebuild(fen,moves,keepPlay){
@@ -782,6 +799,7 @@ function runSearch(fen,depth,mpv,onDone){
 /* 客观评估优势条（lichess 风格）：局面一变化就实时算一次 */
 const QDEPTH=10;
 function quickEval(done){
+  if(state.play.active){if(done)done();return;} // 对弈中不计算/不显示任何指导
   if(!engineReady||state.busy||state.over){if(done)done();return;}
   const fen=toFen(state.cur),turn=state.cur.turn;
   runSearch(fen,QDEPTH,1,lines=>{
@@ -856,6 +874,7 @@ function stageAuto(st,m,san){
 }
 /* 终局那步 quickEval 会跳过，在这里补上评注 */
 function flushAutoOnOver(){
+  if(state.play.active)return; // 对弈中不加自动评注
   const p=state.autoPending;if(!p||!state.over)return;
   state.autoPending=null;const o=state.over;
   let cls;
@@ -1115,6 +1134,10 @@ function finish(lines,depth){
 function renderResult(){
   if(state.review){renderReview();return;}
   const box=$('result');
+  if(state.play.active){
+    box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">对弈中 · 不显示任何走法提示<br>退出对弈后可查看最佳走法与评注</div>';
+    return;
+  }
   if(!state.analysis){
     if(state.showAuto&&(state.autoRows.length||state.autoBest)){renderAutoView();return;}
     box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">走一步后自动显示最佳走法<br>着法会同时用箭头标在棋盘上</div>';return;
