@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ChessMate · 最佳走法计算器</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>♞</text></svg>">
+<link rel="icon" href="piece/wN.svg" type="image/svg+xml">
 <style>
 /* ===== Chess.com 画风 ===== */
 :root{
@@ -24,7 +24,7 @@ a{color:var(--blue)}
 header{background:var(--panel);border-bottom:1px solid var(--line);
   display:flex;align-items:center;gap:14px;padding:10px 20px;position:sticky;top:0;z-index:20}
 .logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;letter-spacing:.3px}
-.logo .k{font-size:26px;color:#fff;line-height:1}
+.logo .k{width:30px;height:30px;display:block}
 .logo .cm{color:var(--green)}
 .engine-pill{margin-left:auto;font-size:12px;padding:6px 12px;border-radius:6px;
   background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
@@ -42,10 +42,7 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 .sq{position:relative;display:flex;align-items:center;justify-content:center;
   font-size:clamp(26px,5.4vw,52px);cursor:pointer;line-height:1}
 .sq.light{background:var(--board-light)} .sq.dark{background:var(--board-dark)}
-.sq .pc{pointer-events:none;line-height:1;
-  filter:drop-shadow(0 2px 1px rgba(0,0,0,.32));transform:translateY(-1px)}
-.sq.wp .pc{color:var(--white-piece);-webkit-text-stroke:1.6px #2a2a2a}
-.sq.bp .pc{color:var(--black-piece);-webkit-text-stroke:1.6px #000}
+.sq .pc{pointer-events:none;width:100%;height:100%;display:block;user-select:none}
 .coord{position:absolute;font-size:11px;font-weight:700;pointer-events:none;opacity:.85;
   font-family:Arial,sans-serif}
 .coord.f{bottom:3px;right:4px} .coord.r{top:3px;left:4px}
@@ -102,7 +99,7 @@ select{background:#1d1c1a;color:var(--text);border:1px solid var(--line);border-
 /* 结果 */
 .result-card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:20px}
 .empty{color:var(--muted);text-align:center;padding:56px 12px;font-size:14px}
-.empty .big{font-size:40px;margin-bottom:12px;opacity:.5}
+.empty .big{width:46px;height:46px;margin:0 auto 12px;display:block;opacity:.35}
 .best-box{background:linear-gradient(135deg,#2c3a22,#23393f);border:1px solid #47643a;
   border-radius:9px;padding:18px 20px;margin-bottom:18px}
 .best-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -143,7 +140,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
 </head>
 <body>
 <header>
-  <div class="logo"><span class="k">♞</span><span>Chess<span class="cm">Mate</span></span></div>
+  <div class="logo"><img class="k" src="piece/wN.svg" alt=""><span>Chess<span class="cm">Mate</span></span></div>
   <span class="engine-pill" id="enginePill">引擎加载中…</span>
 </header>
 
@@ -194,7 +191,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
 
     <!-- 右：结果 -->
     <div class="result-card"><div id="result">
-      <div class="empty"><div class="big">♟</div>局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
+      <div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
     </div>
     <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋力为纯引擎模式，不含风格偏好。红=白方占优、绿=黑方占优。</div>
     </div>
@@ -203,8 +200,8 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
 
 <script>
 /* ===== 轻量 chess.js 子集：FEN 解析 / 走子 / SAN ===== */
-// 统一用实心棋子字形，靠 CSS 颜色/描边区分黑白，更接近 chess.com
-const PIECES={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+// 棋子用 lichess Staunty SVG（chess.com 同风格），FEN 字符直接对应文件名 wK/bQ...
+const PIECE_SRC=p=>'piece/'+(p===p.toUpperCase()?'w':'b')+p.toUpperCase()+'.svg';
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const FILES='abcdefgh';
 
@@ -375,18 +372,18 @@ let engine=null,engineReady=false,pending=0;
 function renderBoard(){
   boardEl.innerHTML='';
   for(let row=0;row<8;row++)for(let col=0;col<8;col++){
-    const rr=state.flipped?7-row:row, ff=state.flipped?7-col:col;
-    const p=state.cur.board[rr][ff], sq=rc2sq(rr,ff), dark=(rr+ff)%2===1;
+    // 屏幕顶行(row=0)默认显示黑方后排(rank8=board[7])；翻转后显示白方后排
+    const rr=state.flipped?row:7-row, ff=state.flipped?7-col:col;
+    const p=state.cur.board[rr][ff], sq=rc2sq(rr,ff), dark=(rr+ff)%2===0;
     const d=document.createElement('div');
     d.className='sq '+(dark?'dark':'light'); d.dataset.sq=sq;
-    if(p){const s=document.createElement('span');s.className='pc';s.textContent=PIECES[p];d.appendChild(s);
-      d.classList.add(isWhite(p)?'wp':'bp');}
+    if(p){const img=document.createElement('img');img.className='pc';img.src=PIECE_SRC(p);img.alt=p;d.appendChild(img);}
     if(row===7){const c=document.createElement('span');c.className='coord f';c.textContent=FILES[ff];d.appendChild(c);}
-    if((state.flipped&&col===7)||(!state.flipped&&col===0)){const r=document.createElement('span');r.className='coord r';r.textContent=8-rr;d.appendChild(r);}
+    if((state.flipped&&col===7)||(!state.flipped&&col===0)){const r=document.createElement('span');r.className='coord r';r.textContent=rr+1;d.appendChild(r);}
     if(state.selected===sq)d.classList.add('sel');
     if(state.last&&(state.last.from===sq||state.last.to===sq))d.classList.add('last');
     if(state.analysis&&!state.analysis.over&&state.analysis.best&&(state.analysis.best.from===sq||state.analysis.best.to===sq))d.classList.add('best');
-    if(state.inCheck&&p===(state.cur.turn==='w'?'k':'K'))d.classList.add('check');
+    if(state.inCheck&&p===(state.cur.turn==='w'?'K':'k'))d.classList.add('check');
     d.onclick=()=>onSquare(sq);
     boardEl.appendChild(d);
   }
@@ -499,9 +496,9 @@ function finish(lines,depth){
 
 function renderResult(){
   const box=$('result');
-  if(!state.analysis){box.innerHTML='<div class="empty"><div class="big">♟</div>局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>';return;}
+  if(!state.analysis){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>';return;}
   const a=state.analysis;
-  if(a.over){box.innerHTML='<div class="empty"><div class="big">♟</div>对局已结束<br>没有可走的着法</div>';return;}
+  if(a.over){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">对局已结束<br>没有可走的着法</div>';return;}
   const b=a.best;
   let pct=Math.max(-1,Math.min(1,b.whiteCp/400));
   const fw=Math.abs(pct)*50;
