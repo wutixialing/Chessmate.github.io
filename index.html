@@ -251,7 +251,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
           <button class="btn btn-green" id="btnPlay">开始对弈</button>
           <button class="btn" id="btnPlayReset" disabled>重开此局</button>
         </div>
-        <div class="hint" id="playHint">开始后你走一步、电脑自动应一步。棋力 1–5 对应不同思考深度。</div>
+        <div class="hint" id="playHint">开始后你走一步、电脑自动应一步。棋力 1–5 对应不同思考深度。正式对弈不可悔棋，退出对弈后恢复。</div>
       </div>
 
       <div class="card" style="margin-top:18px">
@@ -286,7 +286,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步（Skill Level + 深度控制强弱）。<b>着法评注</b>：点「chess.com 着法评注」逐着评级（!! 妙手 / ! 好棋 / ✓ 不错 / ?! 不准确 / ? 失误 / ?? 败着），依据走子前后分差与弃子检测。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步（Skill Level + 深度控制强弱）。<b>自动评注</b>：每走一步自动逐着评级（!! 妙手 / ! 好棋 / ✓ 不错 / ? 失误 / ?? 败着），无需点按钮；点「chess.com 着法评注」可全量重评整局。<b>对弈禁悔棋</b>：正式对弈中悔棋按钮禁用，退出后恢复。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -500,6 +500,8 @@ function sanOf(st,m){
 const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:false,
   analysis:null,inCheck:false,last:null,busy:false,keys:[boardKey(parseFen(START))],over:null,
   review:null,
+  // 自动评注：复用每次 quickEval 的引擎分，与上一步缓存分对比得出本步质量
+  autoRows:[],autoCounts:{},autoPending:null,lastEvalCp:null,showAuto:true,
   play:{active:false,color:'w',level:3,thinking:false}};
 const PLAY_LEVELS={1:{depth:2,skill:0},2:{depth:4,skill:4},3:{depth:6,skill:8},
                   4:{depth:9,skill:14},5:{depth:13,skill:20}};
@@ -579,9 +581,9 @@ function startPlay(){
   state.play.level=+$('playLevel').value;
   state.play.active=true;state.play.thinking=false;
   state.flipped=(state.play.color==='b'); // 我执黑则翻转棋盘
-  $('btnPlay').disabled=true;$('btnPlayReset').disabled=false;
+  $('btnPlay').disabled=true;$('btnPlayReset').disabled=false;$('btnUndo').disabled=true;
   rebuild(START,[],true);
-  playStatus('对弈中 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走','ok');
+  playStatus('对弈中 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走 · 正式对局不可悔棋','ok');
   if(state.play.color==='b')computerTurn(); // 我执黑，电脑先走
 }
 function resetPlay(){
@@ -593,7 +595,7 @@ function resetPlay(){
 }
 function stopPlay(){
   state.play.active=false;state.play.thinking=false;
-  $('btnPlay').disabled=false;$('btnPlayReset').disabled=true;
+  $('btnPlay').disabled=false;$('btnPlayReset').disabled=true;$('btnUndo').disabled=false;
   playStatus('已退出对弈 · 可摆局面或用计算器分析');
 }
 function computerTurn(){
@@ -610,12 +612,13 @@ function computerTurn(){
     const m=moveFromUci(state.cur,uci);
     if(!m){playStatus('电脑着法异常','err');return;}
     const san=sanOf(state.cur,m);
+    stageAuto(state.cur,m,san);
     state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
     state.keys.push(boardKey(state.cur));
     state.last={from:m.from,to:m.to};state.analysis=null;state.review=null;
     state.inCheck=inCheck(state.cur,state.cur.turn);
     $('moves').value=state.moves.join(' ');
-    updateTurn();renderResult();renderBoard();refreshGameOver();
+    updateTurn();renderResult();renderBoard();refreshGameOver();flushAutoOnOver();
     if(state.over){playStatus(state.over.title+' · '+state.over.sub,state.over.winner?'ok':'');return;}
     playStatus('电脑走了 '+san+' · 轮到你','ok');
     quickEval();
@@ -633,15 +636,19 @@ function onSquare(sq){
   const m=legalMoves(state.cur).find(x=>x.from===from&&x.to===to);
   if(!m){setStatus('非法着法','err');renderBoard();return;}
   const san=sanOf(state.cur,m);
+  stageAuto(state.cur,m,san);
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
   state.keys.push(boardKey(state.cur));
   state.last={from,to};state.analysis=null;state.review=null;state.inCheck=inCheck(state.cur,state.cur.turn);
   $('moves').value=state.moves.join(' ');
   setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();
-  refreshGameOver();
+  refreshGameOver();flushAutoOnOver();
   if(state.play.active){
     if(state.over){endPlayIfOver();return;}
-    if(state.cur.turn!==state.play.color)computerTurn();else quickEval();
+    // 先给玩家刚走这步自动评注（缓存上一步分），完成后再让电脑走，避免两步评注串台
+    if(state.cur.turn!==state.play.color&&state.showAuto)quickEval(()=>{if(state.play.active&&!state.over)computerTurn();});
+    else if(state.cur.turn!==state.play.color)computerTurn();
+    else quickEval();
   }else quickEval();
 }
 function rebuild(fen,moves,keepPlay){
@@ -651,6 +658,8 @@ function rebuild(fen,moves,keepPlay){
   for(const u of moves){const m=moveFromUci(st,u);if(!m)break;st=applyMove(st,m);good.push(uciOf(m));keys.push(boardKey(st));}
   state.baseFen=fen||START;state.moves=good;state.cur=st;state.keys=keys;
   state.analysis=null;state.review=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
+  // 局面整体更换：重置自动评注，重新以本局面为基准
+  state.autoRows=[];state.autoCounts={};state.autoPending=null;state.lastEvalCp=null;
   $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();
   refreshGameOver();quickEval();
   return good.length;
@@ -726,24 +735,86 @@ function runSearch(fen,depth,mpv,onDone){
 
 /* 客观评估优势条（lichess 风格）：局面一变化就实时算一次 */
 const QDEPTH=10;
-function quickEval(){
-  if(!engineReady||state.busy||state.over)return;
+function quickEval(done){
+  if(!engineReady||state.busy||state.over){if(done)done();return;}
   const fen=toFen(state.cur),turn=state.cur.turn;
   runSearch(fen,QDEPTH,1,lines=>{
-    if(!lines)return;
+    if(!lines){if(done)done();return;}
     let best=null,bd=-1;
     for(const l of lines){
       const sc=l.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);if(!sc)continue;
       const di=l.match(/\bdepth\s+(\d+)/);const d=di?+di[1]:0;
       if(d>=bd){bd=d;best=sc;}
     }
-    if(!best)return;
+    if(!best){if(done)done();return;}
     const kind=best[1],val=+best[2];
     let cp,mateStep=null;
     if(kind==='mate'){mateStep=Math.abs(val);cp=val>0?100000-val*100:-100000+Math.abs(val)*100;}
     else cp=val;
-    setEval(turn==='w'?cp:-cp,mateStep);
+    const whiteCp = turn==='w'?cp:-cp;
+    // 自动评注：本次分与“走子前缓存分”对比，得出刚走这步的质量（复用本次搜索，零额外开销）
+    if(state.autoPending&&state.lastEvalCp!=null&&!state.over){
+      const p=state.autoPending;state.autoPending=null;
+      const b=Math.max(-1000,Math.min(1000,state.lastEvalCp));
+      const a=Math.max(-1000,Math.min(1000,whiteCp));
+      const beforeMover=p.mover==='w'?b:-b, afterMover=p.mover==='w'?a:-a;
+      const gain=afterMover-beforeMover, loss=Math.max(0,-gain);
+      const cls=classifyMove(loss,p.sac,gain);
+      state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
+        evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
+      state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
+      if(!state.review&&!state.analysis&&state.showAuto)renderAutoView();
+    }
+    state.lastEvalCp=whiteCp; // 缓存当前局面分，供下一步对比
+    setEval(whiteCp,mateStep);
+    if(done)done();
   });
+}
+/* 走子前登记元信息，供 quickEval 回调里打分 */
+function isSacrifice(st,m){
+  const [fr,ff]=sq2rc(m.from),[tr,tf]=sq2rc(m.to);
+  const piece=st.board[fr][ff],taken=st.board[tr][tf];
+  if(!piece||m.promo||PV[piece.toLowerCase()]<3)return false;
+  const gain=taken?PV[taken.toLowerCase()]:0;
+  if(PV[piece.toLowerCase()]-gain<2)return false; // 净送出≥2兵价值
+  // 落点须被对方攻击（否则只是安全出子，不是弃子）
+  const after=applyMove(JSON.parse(JSON.stringify(st)),m);
+  const rr=tr,foot=st.turn==='w'?'b':'w';
+  return attacked(after,rr,tf,foot==='w');
+}
+function stageAuto(st,m,san){
+  if(!state.showAuto)return;
+  state.autoPending={mover:st.turn,san,sac:isSacrifice(st,m)};
+}
+/* 终局那步 quickEval 会跳过，在这里补上评注 */
+function flushAutoOnOver(){
+  const p=state.autoPending;if(!p||!state.over)return;
+  state.autoPending=null;const o=state.over;
+  let cls;
+  if(o.winner===p.mover)cls={sym:'!!',cls:'brilliant',label:'妙手'};
+  else if(o.winner)cls={sym:'??',cls:'blunder',label:'败着'};
+  else cls={sym:'?!',cls:'inacc',label:'不准确'};
+  state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss:0});
+  state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
+}
+function renderAutoView(){
+  const box=$('result'),rows=state.autoRows;
+  if(!rows.length)return;
+  const names={brilliant:'妙手',great:'好棋',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
+  let tr='';
+  for(let i=0;i<rows.length;i+=2){const w=rows[i],b=rows[i+1];
+    tr+=`<tr><td class="revno">${i/2+1}</td><td>${badgeHtml(w)}</td><td>${badgeHtml(b)}</td></tr>`;}
+  const sum=Object.keys(state.autoCounts).map(k=>`<span>${names[k]} <b>${state.autoCounts[k]}</b></span>`).join('');
+  box.innerHTML=`
+    <div class="stitle"><span>自动评注 · 逐着进行中</span><span>共 ${rows.length} 步</span></div>
+    <div class="revlegend">
+      <span><i class="badge brilliant">!!</i>妙手</span><span><i class="badge great">!</i>好棋</span>
+      <span><i class="badge excellent">✓</i>不错</span><span><i class="badge inacc">?!</i>不准确</span>
+      <span><i class="badge mistake">?</i>失误</span><span><i class="badge blunder">??</i>败着</span>
+    </div>
+    <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${tr}</tbody></table>
+    <div class="revsum">${sum}</div>
+    <div class="hint">每走一步自动用引擎对比走子前后局面平分（单位：兵）并检测弃子妙手，无需点按钮。点「计算最佳走法」查看深度分析，点「chess.com 着法评注」全量重评整局。</div>`;
 }
 function setEval(whiteCp,mateStep){
   let pct=mateStep!=null?(whiteCp>=0?98:2):50+Math.max(-48,Math.min(48,whiteCp/16));
@@ -810,10 +881,7 @@ function startReview(){
     const m=moveFromUci(st,state.moves[i]);if(!m)break;
     const before=JSON.parse(JSON.stringify(st)),mover=st.turn;
     const san=sanOf(st,m);
-    const [fr,ff]=sq2rc(m.from),[tr,tf]=sq2rc(m.to);
-    const piece=st.board[fr][ff],taken=st.board[tr][tf];
-    // 弃子：主动送掉价值≥3的子且换回价值明显更少（不含兵升变）
-    const sac=!!piece&&!m.promo&&PV[piece.toLowerCase()]>=3&&PV[piece.toLowerCase()]-(taken?PV[taken.toLowerCase()]:0)>=2;
+    const sac=isSacrifice(st,m);
     steps.push({before,san,mover,sac});
     st=applyMove(st,m);
   }
@@ -949,7 +1017,10 @@ function finish(lines,depth){
 function renderResult(){
   if(state.review){renderReview();return;}
   const box=$('result');
-  if(!state.analysis){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>';return;}
+  if(!state.analysis){
+    if(state.showAuto&&state.autoRows.length){renderAutoView();return;}
+    box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>';return;
+  }
   const a=state.analysis;
   if(a.over){
     const o=state.over;
@@ -991,13 +1062,11 @@ $('depth').oninput=()=>$('depthV').textContent=$('depth').value;
 $('btnFlip').onclick=()=>{state.flipped=!state.flipped;renderBoard();};
 $('btnUndo').onclick=()=>{
   if(state.busy)return;
+  if(state.play.active){setStatus('正式对弈中不可悔棋，请先退出对弈','err');return;}
   if(!state.moves.length)return;
-  // 对弈中悔棋退两步（撤回电脑应手 + 自己走子），直到轮到自己
-  let n=state.play.active?2:1;
-  while(n-- >0&&state.moves.length)state.moves.pop();
-  rebuild(START,state.moves,state.play.active);
-  if(state.play.active){playStatus('已悔棋 · 轮到你走','ok');}
-  else setStatus('已悔棋','ok');
+  state.moves.pop();
+  rebuild(START,state.moves);
+  setStatus('已悔棋','ok');
 };
 $('btnReset').onclick=()=>{$('fen').value='';if(state.play.active){resetPlay();return;}rebuild(START,[]);setStatus('已重开','ok');};
 $('btnPlay').onclick=startPlay;
