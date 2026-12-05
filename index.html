@@ -586,7 +586,7 @@ function rebuildBoardBadges(){
 }
 function renderBoard(){
   // 预计算选中棋子的合法走法，供高亮使用
-  state.selMoves=(state.selected&&!state.over&&!state.busy)
+  state.selMoves=(state.selected&&!state.over)
     ? legalMoves(state.cur).filter(m=>m.from===state.selected) : [];
   boardEl.innerHTML='';
   for(let row=0;row<8;row++)for(let col=0;col<8;col++){
@@ -792,7 +792,10 @@ function askPromotion(color){
   });
 }
 async function onSquare(sq){
-  if(state.busy||state.over)return;
+  // 注意：走子是纯前端状态变更，不依赖引擎。绝不能被 state.busy 拦住——
+  // 否则一次引擎搜索卡住就会让整个棋盘永久"点不动"。仅终局时禁止走子。
+  if(state.over)return;
+  if(document.getElementById('promoModal'))return; // 升变弹窗打开时，遮罩已接管点击
   const turn=state.cur.turn;
   const pc=state.cur.board[sq2rc(sq)[0]][sq2rc(sq)[1]];
   const isMine=pc&&isWhite(pc)===(turn==='w');
@@ -806,14 +809,13 @@ async function onSquare(sq){
   const from=state.selected;
   const cand=legalMoves(state.cur).filter(x=>x.from===from&&x.to===sq); // 该落点的所有走法
   if(!cand.length){setStatus('非法着法','err');return;} // 保留选中，方便改点目标
-  state.busy=true; // 升变选择期间锁住棋盘
   let m=cand[0];
   if(cand.some(x=>x.promo)){
     const pr=await askPromotion(turn);
-    if(!pr){state.busy=false;setStatus('已取消升变');return;} // 取消：保留选中
+    if(!pr){setStatus('已取消升变');return;} // 取消：保留选中
     m=cand.find(x=>x.promo===pr)||cand[0];
   }
-  state.busy=false;state.selected=null;
+  state.selected=null;
   const san=sanOf(state.cur,m);
   stageAuto(state.cur,m,san); // 对弈与摆棋都评注
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
@@ -914,16 +916,17 @@ function engineMove(fen,depth,skill,cb){
   setTimeout(()=>{
     if(token!==engineToken){cb(null);return;}
     let done=false;
+    const settle=mv=>{if(done)return;done=true;clearTimeout(timer);engine.removeEventListener('message',onMsg);cb(mv);};
     const onMsg=e=>{
-      if(token!==engineToken){engine.removeEventListener('message',onMsg);if(!done){done=true;cb(null);}return;}
+      if(token!==engineToken){settle(null);return;}
       const line=String(e.data||'');
       if(line.startsWith('bestmove')){
-        engine.removeEventListener('message',onMsg);
-        if(done)return; done=true;
         const mv=line.trim().split(/\s+/)[1];
-        cb(mv&&mv!=='(none)'?mv:null);
+        settle(mv&&mv!=='(none)'?mv:null);
       }
     };
+    // 兜底超时：电脑思考卡住时 12 秒强制回调，避免对弈永久卡在"思考中"
+    const timer=setTimeout(()=>settle(null),12000);
     engine.addEventListener('message',onMsg);
     send('setoption name MultiPV value 1');
     send('setoption name Skill Level value '+skill);
@@ -941,15 +944,21 @@ function runSearch(fen,depth,mpv,onDone){
   setTimeout(()=>{
     if(token!==engineToken)return;
     const lines=[];
+    let settled=false;
+    const finish=()=>{
+      if(settled)return; settled=true;
+      clearTimeout(timer);
+      engine.removeEventListener('message',onMsg);
+      onDone(lines.length?lines:null); // 超时也回调，保证 busy 一定释放
+    };
     const onMsg=e=>{
-      if(token!==engineToken){engine.removeEventListener('message',onMsg);return;}
+      if(token!==engineToken){if(!settled){settled=true;clearTimeout(timer);engine.removeEventListener('message',onMsg);}return;}
       const line=String(e.data||'');
       if(line.startsWith('info ')&&line.includes(' score '))lines.push(line);
-      if(line.startsWith('bestmove')){
-        engine.removeEventListener('message',onMsg);
-        onDone(lines);
-      }
+      if(line.startsWith('bestmove'))finish();
     };
+    // 兜底超时：引擎卡住/假就绪时，12 秒后强制结束，避免界面永久锁死
+    const timer=setTimeout(()=>{if(!settled)finish();},12000);
     engine.addEventListener('message',onMsg);
     send('setoption name MultiPV value '+mpv);
     send('setoption name Skill Level value 20');
