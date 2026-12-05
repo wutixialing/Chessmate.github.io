@@ -65,9 +65,9 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 .turnbar .dot{width:13px;height:13px;border-radius:50%;display:inline-block}
 .turnbar .dot.w{background:#fff;border:1px solid #999}
 .turnbar .dot.b{background:#211f1d;border:1px solid #666}
-.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;padding:0 14px;height:36px;
   border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--text);
-  cursor:pointer;font-size:17px;transition:.12s}
+  cursor:pointer;font-size:13px;transition:.12s}
 .iconbtn:hover{background:#3b3834}
 .iconbtn:disabled{opacity:.4;cursor:not-allowed}
 
@@ -157,9 +157,9 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
       <div class="boardbar">
         <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span></div>
         <div style="display:flex;gap:8px">
-          <div class="iconbtn" id="btnFlip" title="翻转棋盘">⇅</div>
-          <div class="iconbtn" id="btnUndo" title="悔棋">↶</div>
-          <div class="iconbtn" id="btnReset" title="重开">⟲</div>
+          <button class="iconbtn" id="btnFlip" title="翻转棋盘">翻转</button>
+          <button class="iconbtn" id="btnUndo" title="悔棋">悔棋</button>
+          <button class="iconbtn" id="btnReset" title="重开">重开</button>
         </div>
       </div>
       <div class="status" id="status">点击格子走子：先点起点，再点终点</div>
