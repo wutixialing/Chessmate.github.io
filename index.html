@@ -127,6 +127,14 @@ select{background:#1d1c1a;color:var(--text);border:1px solid var(--line);border-
 .go-btn{width:100%;margin-top:16px;padding:13px;font-size:15px}
 .hint{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6}
 
+/* 人机对弈 */
+.playcard{margin-top:18px}
+.play-opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.play-opts .field{margin-bottom:0}
+.play-opts select{width:100%}
+.play-btns{display:flex;gap:8px;margin-top:14px}
+.play-btns button{flex:1}
+
 /* 结果 */
 .result-card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:20px}
 .empty{color:var(--muted);text-align:center;padding:56px 12px;font-size:14px}
@@ -205,6 +213,22 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
       </div>
       <div class="status" id="status">点击格子走子：先点起点，再点终点</div>
 
+      <div class="card playcard">
+        <h2>人机对弈</h2>
+        <div class="play-opts">
+          <div class="field"><label>我执</label><select id="playColor"><option value="w">白方（先手）</option><option value="b">黑方（后手）</option></select></div>
+          <div class="field"><label>电脑棋力</label><select id="playLevel">
+            <option value="1">1 · 入门</option><option value="2">2 · 初级</option>
+            <option value="3" selected>3 · 中级</option><option value="4">4 · 高级</option><option value="5">5 · 大师</option>
+          </select></div>
+        </div>
+        <div class="play-btns">
+          <button class="btn btn-green" id="btnPlay">开始对弈</button>
+          <button class="btn" id="btnPlayReset" disabled>重开此局</button>
+        </div>
+        <div class="hint" id="playHint">开始后你走一步、电脑自动应一步。棋力 1–5 对应不同思考深度。</div>
+      </div>
+
       <div class="card" style="margin-top:18px">
         <h2>摆局面</h2>
         <div class="field">
@@ -236,7 +260,7 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">局面就绪后点击「计算最佳走法」<br>推荐着法会显示在这里</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步（Skill Level + 深度控制强弱）。结果区为设定深度的深度分析，红=白方占优、绿=黑方占优。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -448,7 +472,10 @@ function sanOf(st,m){
 
 /* ===== 应用状态 ===== */
 const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:false,
-  analysis:null,inCheck:false,last:null,busy:false,keys:[boardKey(parseFen(START))],over:null};
+  analysis:null,inCheck:false,last:null,busy:false,keys:[boardKey(parseFen(START))],over:null,
+  play:{active:false,color:'w',level:3,thinking:false}};
+const PLAY_LEVELS={1:{depth:2,skill:0},2:{depth:4,skill:4},3:{depth:6,skill:8},
+                  4:{depth:9,skill:14},5:{depth:13,skill:20}};
 const $=id=>document.getElementById(id),boardEl=$('board'),svg=$('arrow');
 let engine=null,engineReady=false,engineToken=0;
 
@@ -517,6 +544,60 @@ function refreshGameOver(){
   setStatus(o.winner?o.title+' · '+o.sub:o.sub,o.winner?'ok':'');
 }
 
+/* ===== 人机对弈 ===== */
+function playStatus(text,cls){$('playHint').textContent=text;$('playHint').style.color=cls==='err'?'var(--danger)':cls==='ok'?'var(--green)':'';}
+function startPlay(){
+  if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
+  state.play.color=$('playColor').value;
+  state.play.level=+$('playLevel').value;
+  state.play.active=true;state.play.thinking=false;
+  state.flipped=(state.play.color==='b'); // 我执黑则翻转棋盘
+  $('btnPlay').disabled=true;$('btnPlayReset').disabled=false;
+  rebuild(START,[],true);
+  playStatus('对弈中 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走','ok');
+  if(state.play.color==='b')computerTurn(); // 我执黑，电脑先走
+}
+function resetPlay(){
+  if(!state.play.active)return;
+  state.play.thinking=false;state.flipped=(state.play.color==='b');
+  rebuild(START,[],true);
+  playStatus('已重开 · 你执'+(state.play.color==='w'?'白':'黑')+'，轮到你走','ok');
+  if(state.play.color==='b')computerTurn();
+}
+function stopPlay(){
+  state.play.active=false;state.play.thinking=false;
+  $('btnPlay').disabled=false;$('btnPlayReset').disabled=true;
+  playStatus('已退出对弈 · 可摆局面或用计算器分析');
+}
+function computerTurn(){
+  if(!state.play.active||state.over)return;
+  if(state.cur.turn===state.play.color)return; // 轮不到电脑
+  state.play.thinking=true;state.busy=true;
+  playStatus('电脑思考中…');
+  const cfg=PLAY_LEVELS[state.play.level]||PLAY_LEVELS[3];
+  const fen=toFen(state.cur),turn=state.cur.turn;
+  engineMove(fen,cfg.depth,cfg.skill,uci=>{
+    state.play.thinking=false;state.busy=false;
+    if(!state.play.active)return;
+    if(!uci){playStatus('电脑无棋可走','err');return;}
+    const m=moveFromUci(state.cur,uci);
+    if(!m){playStatus('电脑着法异常','err');return;}
+    const san=sanOf(state.cur,m);
+    state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
+    state.keys.push(boardKey(state.cur));
+    state.last={from:m.from,to:m.to};state.analysis=null;
+    state.inCheck=inCheck(state.cur,state.cur.turn);
+    $('moves').value=state.moves.join(' ');
+    updateTurn();renderResult();renderBoard();refreshGameOver();
+    if(state.over){playStatus(state.over.title+' · '+state.over.sub,state.over.winner?'ok':'');return;}
+    playStatus('电脑走了 '+san+' · 轮到你','ok');
+    quickEval();
+  });
+}
+function endPlayIfOver(){
+  if(state.play.active&&state.over)playStatus(state.over.title+' · '+state.over.sub,state.over.winner?'ok':'');
+}
+
 function onSquare(sq){
   if(state.busy)return;
   if(!state.selected){state.selected=sq;setStatus('已选 '+sq+'，点击目标格');renderBoard();return;}
@@ -530,9 +611,14 @@ function onSquare(sq){
   state.last={from,to};state.analysis=null;state.inCheck=inCheck(state.cur,state.cur.turn);
   $('moves').value=state.moves.join(' ');
   setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();
-  refreshGameOver();quickEval();
+  refreshGameOver();
+  if(state.play.active){
+    if(state.over){endPlayIfOver();return;}
+    if(state.cur.turn!==state.play.color)computerTurn();else quickEval();
+  }else quickEval();
 }
-function rebuild(fen,moves){
+function rebuild(fen,moves,keepPlay){
+  if(!keepPlay&&state.play.active)stopPlay();
   let st;try{st=parseFen(fen||START);}catch(e){st=parseFen(START);}
   const good=[],keys=[boardKey(st)];
   for(const u of moves){const m=moveFromUci(st,u);if(!m)break;st=applyMove(st,m);good.push(uciOf(m));keys.push(boardKey(st));}
@@ -558,6 +644,32 @@ function initEngine(){
   engine.postMessage('uci');engine.postMessage('isready');
 }
 function send(cmd){if(engine)engine.postMessage(cmd);}
+
+/* 电脑走子：按棋力档位调 Skill Level + 深度，取 bestmove 的 uci */
+function engineMove(fen,depth,skill,cb){
+  if(!engineReady){cb(null);return;}
+  const token=++engineToken;
+  send('stop');
+  setTimeout(()=>{
+    if(token!==engineToken){cb(null);return;}
+    let done=false;
+    const onMsg=e=>{
+      if(token!==engineToken){engine.removeEventListener('message',onMsg);if(!done){done=true;cb(null);}return;}
+      const line=String(e.data||'');
+      if(line.startsWith('bestmove')){
+        engine.removeEventListener('message',onMsg);
+        if(done)return; done=true;
+        const mv=line.trim().split(/\s+/)[1];
+        cb(mv&&mv!=='(none)'?mv:null);
+      }
+    };
+    engine.addEventListener('message',onMsg);
+    send('setoption name MultiPV value 1');
+    send('setoption name Skill Level value '+skill);
+    send('position fen '+fen);
+    send('go depth '+depth);
+  },60);
+}
 
 /* 统一搜索调度：先 stop 中断旧任务，稍后再发新任务；
    token 保证只有最新一次结果生效，避免实时评估与深度分析串台 */
@@ -629,6 +741,7 @@ function setEval(whiteCp,mateStep){
 
 function analyze(){
   if(state.busy)return;
+  if(state.play.active){setStatus('对弈中请勿使用分析，先退出对弈','err');return;}
   if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
   if(state.over){state.analysis={over:true};renderResult();renderBoard();return;}
   const ls=legalMoves(state.cur);
@@ -719,8 +832,19 @@ function renderResult(){
 $('go').onclick=analyze;
 $('depth').oninput=()=>$('depthV').textContent=$('depth').value;
 $('btnFlip').onclick=()=>{state.flipped=!state.flipped;renderBoard();};
-$('btnUndo').onclick=()=>{if(!state.moves.length)return;state.moves.pop();rebuild(START,state.moves);setStatus('已悔棋','ok');};
-$('btnReset').onclick=()=>{$('fen').value='';rebuild(START,[]);setStatus('已重开','ok');};
+$('btnUndo').onclick=()=>{
+  if(state.busy)return;
+  if(!state.moves.length)return;
+  // 对弈中悔棋退两步（撤回电脑应手 + 自己走子），直到轮到自己
+  let n=state.play.active?2:1;
+  while(n-- >0&&state.moves.length)state.moves.pop();
+  rebuild(START,state.moves,state.play.active);
+  if(state.play.active){playStatus('已悔棋 · 轮到你走','ok');}
+  else setStatus('已悔棋','ok');
+};
+$('btnReset').onclick=()=>{$('fen').value='';if(state.play.active){resetPlay();return;}rebuild(START,[]);setStatus('已重开','ok');};
+$('btnPlay').onclick=startPlay;
+$('btnPlayReset').onclick=resetPlay;
 $('loadFen').onclick=()=>{const v=$('fen').value.trim();rebuild(v||START,[]);setStatus('已载入局面','ok');};
 $('loadMoves').onclick=()=>{
   const toks=$('moves').value.trim().split(/\s+/).filter(Boolean);
