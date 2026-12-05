@@ -84,6 +84,16 @@ body.playing .evaltag{visibility:hidden}
 }
 .sq.sel::after{content:"";position:absolute;inset:0;background:rgba(246,246,105,.55);
   box-shadow:inset 0 0 0 3px var(--hl)}
+/* 合法走法提示：空格圆点、可吃子圆环（chess.com 风格）。z-index 高于 last 高亮 */
+.sq .hint{position:absolute;z-index:4;pointer-events:none;border-radius:50%}
+.sq .hint.dot{width:30%;height:30%;background:rgba(20,20,20,.16)}
+.sq.light .hint.dot{background:rgba(20,20,20,.14)}
+.sq.dark .hint.dot{background:rgba(233,235,210,.28)}
+.sq .hint.cap{width:86%;height:86%;border:5px solid rgba(20,20,20,.16)}
+.sq.light .hint.cap{border-color:rgba(20,20,20,.14)}
+.sq.dark .hint.cap{border-color:rgba(233,235,210,.28)}
+/* 过路兵目标格用虚线圆环区分 */
+.sq .hint.cap.ep{border-style:dashed}
 .sq.last::after{content:"";position:absolute;inset:0;background:rgba(246,246,105,.3)}
 .sq.best::after{content:"";position:absolute;inset:0;background:rgba(129,182,76,.34);
   box-shadow:inset 0 0 0 3px var(--best)}
@@ -92,6 +102,20 @@ body.playing .evaltag{visibility:hidden}
 #arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
 #arrow g{animation:arrowIn .22s ease-out both}
 @keyframes arrowIn{from{opacity:0}to{opacity:1}}
+
+/* 升变选择弹窗：叠在棋盘上，居中一列 4 个棋子 */
+.promo-modal{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+  background:rgba(0,0,0,.55);animation:arrowIn .15s ease-out both}
+.promo-box{background:#262320;border:1px solid #55524c;border-radius:12px;padding:14px 16px;
+  box-shadow:0 16px 44px rgba(0,0,0,.65);text-align:center;
+  animation:promoPop .26s cubic-bezier(.34,1.56,.64,1) both}
+@keyframes promoPop{from{transform:scale(.8) translateY(10px);opacity:0}to{transform:none;opacity:1}}
+.promo-title{font-size:12px;color:#d8d5cc;margin-bottom:10px;font-weight:700;letter-spacing:.5px}
+.promo-opts{display:flex;gap:8px}
+.promo-opt{width:clamp(52px,12vw,70px);height:clamp(52px,12vw,70px);padding:4px;cursor:pointer;
+  background:#efede3;border:2px solid transparent;border-radius:8px;transition:.12s}
+.promo-opt:hover{border-color:var(--green);background:#fff;transform:translateY(-3px)}
+.promo-opt img{width:100%;height:100%;display:block;pointer-events:none}
 
 /* 终局提示横幅 */
 .gameover{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 16px;
@@ -561,6 +585,9 @@ function rebuildBoardBadges(){
   state.moveBadges=badges;
 }
 function renderBoard(){
+  // 预计算选中棋子的合法走法，供高亮使用
+  state.selMoves=(state.selected&&!state.over&&!state.busy)
+    ? legalMoves(state.cur).filter(m=>m.from===state.selected) : [];
   boardEl.innerHTML='';
   for(let row=0;row<8;row++)for(let col=0;col<8;col++){
     // 屏幕顶行(row=0)默认显示黑方后排(rank8=board[7])；翻转后显示白方后排
@@ -589,6 +616,18 @@ function renderBoard(){
     if(row===7){const c=document.createElement('span');c.className='coord f';c.textContent=FILES[ff];d.appendChild(c);}
     if((state.flipped&&col===7)||(!state.flipped&&col===0)){const r=document.createElement('span');r.className='coord r';r.textContent=rr+1;d.appendChild(r);}
     if(state.selected===sq)d.classList.add('sel');
+    // 合法走法提示：选中棋子后，在其所有合法目标格画圆点/圆环
+    if(state.selected){
+      const lm=state.selMoves||[];
+      const toMoves=lm.filter(m=>m.to===sq);
+      if(toMoves.length){
+        const isCap=toMoves.some(m=>isCaptureMove(state.cur,m));
+        const isEp=toMoves.some(m=>isEnPassant(state.cur,m));
+        const h=document.createElement('span');
+        h.className='hint '+(isCap?'cap':'dot')+(isEp?' ep':'');
+        d.appendChild(h);
+      }
+    }
     if(state.last&&(state.last.from===sq||state.last.to===sq))d.classList.add('last');
     const bhi=state.autoBest||(state.analysis&&!state.analysis.over&&state.analysis.best);
     if(!state.over&&!state.play.active&&bhi&&(bhi.from===sq||bhi.to===sq))d.classList.add('best');
@@ -721,13 +760,60 @@ function endPlayIfOver(){
   if(state.play.active&&state.over)playStatus(state.over.title+' · '+state.over.sub,state.over.winner?'ok':'');
 }
 
-function onSquare(sq){
-  if(state.busy)return;
-  if(!state.selected){state.selected=sq;setStatus('已选 '+sq+'，点击目标格');renderBoard();return;}
+/* 过路兵 / 吃子判定（供高亮提示用） */
+function isEnPassant(st,m){
+  const p=st.board[sq2rc(m.from)[0]][sq2rc(m.from)[1]];
+  return !!p&&p.toLowerCase()==='p'&&st.ep!=='-'&&m.to===st.ep&&sq2rc(m.from)[1]!==sq2rc(m.to)[1];
+}
+function isCaptureMove(st,m){
+  const [tr,tf]=sq2rc(m.to);
+  return !!st.board[tr][tf]||isEnPassant(st,m);
+}
+/* 升变四选一弹窗：返回 Promise<升变字符>，取消返回 null */
+function askPromotion(color){
+  return new Promise(resolve=>{
+    const old=document.getElementById('promoModal');if(old)old.remove();
+    const modal=document.createElement('div');modal.className='promo-modal';modal.id='promoModal';
+    const box=document.createElement('div');box.className='promo-box';
+    const title=document.createElement('div');title.className='promo-title';title.textContent='兵升变 · 请选择';
+    const opts=document.createElement('div');opts.className='promo-opts';
+    const names={q:'后',r:'车',b:'象',n:'马'};
+    const finish=pr=>{modal.remove();resolve(pr);};
+    for(const pr of ['q','r','b','n']){
+      const btn=document.createElement('button');btn.className='promo-opt';btn.title='升变为'+names[pr];
+      const img=document.createElement('img');
+      img.src=PIECE_SRC(color==='w'?pr.toUpperCase():pr);img.alt=names[pr];
+      btn.appendChild(img);btn.onclick=e=>{e.stopPropagation();finish(pr);};
+      opts.appendChild(btn);
+    }
+    box.appendChild(title);box.appendChild(opts);modal.appendChild(box);
+    modal.onclick=()=>finish(null); // 点击遮罩取消
+    document.querySelector('.board-wrap').appendChild(modal);
+  });
+}
+async function onSquare(sq){
+  if(state.busy||state.over)return;
+  const turn=state.cur.turn;
+  const pc=state.cur.board[sq2rc(sq)[0]][sq2rc(sq)[1]];
+  const isMine=pc&&isWhite(pc)===(turn==='w');
+  if(isMine){ // 点（或切换）自己的棋子：直接设为选中
+    if(state.selected!==sq){state.selected=sq;setStatus('已选 '+sq+'，点击目标格走子');renderBoard();}
+    else{state.selected=null;renderBoard();}
+    return;
+  }
+  if(!state.selected){setStatus('先点自己的棋子，再点目标格','err');return;}
   if(state.selected===sq){state.selected=null;renderBoard();return;}
-  const from=state.selected,to=sq;state.selected=null;
-  const m=legalMoves(state.cur).find(x=>x.from===from&&x.to===to);
-  if(!m){setStatus('非法着法','err');renderBoard();return;}
+  const from=state.selected;
+  const cand=legalMoves(state.cur).filter(x=>x.from===from&&x.to===sq); // 该落点的所有走法
+  if(!cand.length){setStatus('非法着法','err');return;} // 保留选中，方便改点目标
+  state.busy=true; // 升变选择期间锁住棋盘
+  let m=cand[0];
+  if(cand.some(x=>x.promo)){
+    const pr=await askPromotion(turn);
+    if(!pr){state.busy=false;setStatus('已取消升变');return;} // 取消：保留选中
+    m=cand.find(x=>x.promo===pr)||cand[0];
+  }
+  state.busy=false;state.selected=null;
   const san=sanOf(state.cur,m);
   stageAuto(state.cur,m,san); // 对弈与摆棋都评注
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
