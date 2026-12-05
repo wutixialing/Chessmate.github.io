@@ -62,6 +62,18 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
   font-family:Arial,sans-serif}
 .coord.f{bottom:3px;right:4px} .coord.r{top:3px;left:4px}
 .sq.light .coord{color:#779556} .sq.dark .coord{color:#EBECD0}
+/* 棋子右上角评注徽章 */
+.sqbadge{position:absolute;top:2px;right:2px;z-index:4;pointer-events:none;
+  display:flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;
+  border-radius:4px;font-size:11px;font-weight:800;font-family:Arial,sans-serif;line-height:1;
+  box-shadow:0 1px 4px rgba(0,0,0,.45);border:1px solid rgba(0,0,0,.25)}
+.sqbadge.brilliant{background:#1c7ed6;color:#fff}
+.sqbadge.great{background:#2f9e44;color:#fff}
+.sqbadge.excellent{background:#409c3a;color:#fff}
+.sqbadge.good{background:#6b8e23;color:#fff}
+.sqbadge.inacc{background:#c9a227;color:#1a1a1a}
+.sqbadge.mistake{background:#e8933a;color:#1a1a1a}
+.sqbadge.blunder{background:#e05252;color:#fff}
 .sq.sel::after{content:"";position:absolute;inset:0;background:rgba(246,246,105,.55);
   box-shadow:inset 0 0 0 3px var(--hl)}
 .sq.last::after{content:"";position:absolute;inset:0;background:rgba(246,246,105,.3)}
@@ -502,6 +514,8 @@ const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:fa
   autoRows:[],autoCounts:{},autoPending:null,lastEvalCp:null,showAuto:true,
   // 自动最佳走法：每次局面变化随 quickEval 一起算出，箭头+结果区显示
   autoBest:null,
+  // 棋子右上角评注徽章：{落点格子: {sym,cls}}
+  moveBadges:{},
   play:{active:false,color:'w',level:3,thinking:false}};
 const PLAY_LEVELS={1:{depth:2,skill:0},2:{depth:4,skill:4},3:{depth:6,skill:8},
                   4:{depth:9,skill:14},5:{depth:13,skill:20}};
@@ -516,7 +530,11 @@ function renderBoard(){
     const p=state.cur.board[rr][ff], sq=rc2sq(rr,ff), dark=(rr+ff)%2===0;
     const d=document.createElement('div');
     d.className='sq '+(dark?'dark':'light'); d.dataset.sq=sq;
-    if(p){const img=document.createElement('img');img.className='pc';img.src=PIECE_SRC(p);img.alt=p;d.appendChild(img);}
+    if(p){
+      const img=document.createElement('img');img.className='pc';img.src=PIECE_SRC(p);img.alt=p;d.appendChild(img);
+      const bd=state.moveBadges[sq];
+      if(bd){const bg=document.createElement('span');bg.className='sqbadge '+bd.cls;bg.textContent=bd.sym;bg.title=bd.sym;d.appendChild(bg);}
+    }
     if(row===7){const c=document.createElement('span');c.className='coord f';c.textContent=FILES[ff];d.appendChild(c);}
     if((state.flipped&&col===7)||(!state.flipped&&col===0)){const r=document.createElement('span');r.className='coord r';r.textContent=rr+1;d.appendChild(r);}
     if(state.selected===sq)d.classList.add('sel');
@@ -625,7 +643,7 @@ function computerTurn(){
     stageAuto(state.cur,m,san);
     state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
     state.keys.push(boardKey(state.cur));
-    state.last={from:m.from,to:m.to};state.analysis=null;state.review=null;state.autoBest=null;
+    state.last={from:m.from,to:m.to};state.analysis=null;state.review=null;state.autoBest=null;state.moveBadges={};
     state.inCheck=inCheck(state.cur,state.cur.turn);
     $('moves').value=state.moves.join(' ');
     updateTurn();renderResult();renderBoard();refreshGameOver();flushAutoOnOver();
@@ -649,7 +667,7 @@ function onSquare(sq){
   stageAuto(state.cur,m,san);
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
   state.keys.push(boardKey(state.cur));
-  state.last={from,to};state.analysis=null;state.review=null;state.autoBest=null;state.inCheck=inCheck(state.cur,state.cur.turn);
+  state.last={from,to};state.analysis=null;state.review=null;state.autoBest=null;state.moveBadges={};state.inCheck=inCheck(state.cur,state.cur.turn);
   $('moves').value=state.moves.join(' ');
   setStatus('已走 '+san,'ok');updateTurn();renderResult();renderBoard();
   refreshGameOver();flushAutoOnOver();
@@ -669,7 +687,7 @@ function rebuild(fen,moves,keepPlay){
   state.baseFen=fen||START;state.moves=good;state.cur=st;state.keys=keys;
   state.analysis=null;state.review=null;state.selected=null;state.last=null;state.inCheck=inCheck(st,st.turn);
   // 局面整体更换：重置自动评注与最佳走法，重新以本局面为基准
-  state.autoRows=[];state.autoCounts={};state.autoPending=null;state.lastEvalCp=null;state.autoBest=null;
+  state.autoRows=[];state.autoCounts={};state.autoPending=null;state.lastEvalCp=null;state.autoBest=null;state.moveBadges={};
   $('moves').value=good.join(' ');updateTurn();renderResult();renderBoard();
   refreshGameOver();quickEval();
   return good.length;
@@ -789,6 +807,10 @@ function quickEval(done){
       state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
         evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
       state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
+      // 棋子右上角徽章：只标最新一步（有符号才显示），落点为棋子所在格
+      state.moveBadges={};
+      if(cls.sym&&p.to)state.moveBadges[p.to]={sym:cls.sym,cls:cls.cls};
+      renderBoard();
       if(!state.review&&!state.analysis&&state.showAuto)renderAutoView();
     }
     state.lastEvalCp=whiteCp; // 缓存当前局面分，供下一步对比
@@ -812,7 +834,7 @@ function isSacrifice(st,m){
 }
 function stageAuto(st,m,san){
   if(!state.showAuto)return;
-  state.autoPending={mover:st.turn,san,sac:isSacrifice(st,m)};
+  state.autoPending={mover:st.turn,san,to:m.to,sac:isSacrifice(st,m)};
 }
 /* 终局那步 quickEval 会跳过，在这里补上评注 */
 function flushAutoOnOver(){
@@ -824,6 +846,9 @@ function flushAutoOnOver(){
   else cls={sym:'?!',cls:'inacc',label:'不准确'};
   state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss:0});
   state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
+  state.moveBadges={};
+  if(cls.sym&&p.to)state.moveBadges[p.to]={sym:cls.sym,cls:cls.cls};
+  renderBoard();
 }
 function renderAutoView(){
   const box=$('result'),rows=state.autoRows,best=state.autoBest;
