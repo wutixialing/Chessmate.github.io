@@ -35,7 +35,7 @@ header{background:var(--panel);border-bottom:1px solid var(--line);
 @media(max-width:900px){.layout{grid-template-columns:1fr}}
 
 /* 棋盘 */
-.board-wrap{width:100%;max-width:560px}
+.board-wrap{position:relative;width:100%;max-width:560px}
 #board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);
   grid-template-rows:repeat(8,1fr);
   width:100%;aspect-ratio:1;border-radius:5px;overflow:hidden;user-select:none;
@@ -399,9 +399,24 @@ function drawArrow(){
   if(!state.analysis||state.analysis.over||!state.analysis.best)return;
   const b=state.analysis.best,cell=boardEl.clientWidth/8;
   const p1=sqPos(b.from,cell),p2=sqPos(b.to,cell);
-  const dx=p2.x-p1.x,dy=p2.y-p1.y,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,pad=cell*.3;
-  svg.innerHTML=`<defs><marker id="ah" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#81B64C" stroke="#4f7a2b" stroke-width="1"/></marker></defs>
-    <line x1="${p1.x+ux*pad}" y1="${p1.y+uy*pad}" x2="${p2.x-ux*pad}" y2="${p2.y-uy*pad}" stroke="#81B64C" stroke-width="${cell*.13}" stroke-linecap="round" opacity=".92" marker-end="url(#ah)"/>`;
+  const dx=p2.x-p1.x,dy=p2.y-p1.y,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
+  // chess.com 风格：亮绿箭头 + 深色描边，起止格中心各留一点空隙
+  const tailR=cell*.10, headLen=cell*.30, headW=cell*.30, lineW=cell*.15;
+  const sx=p1.x+ux*cell*.18, sy=p1.y+uy*cell*.18;      // 线的起点
+  const ex=p2.x-ux*cell*.14, ey=p2.y-uy*cell*.14;      // 箭头尖端（终点前一点）
+  const bx=ex-ux*headLen, by=ey-uy*headLen;            // 三角底边中心
+  const px=-uy, py=ux;                                  // 垂直方向
+  const hx1=bx+px*headW/2, hy1=by+py*headW/2;
+  const hx2=bx-px*headW/2, hy2=by-py*headW/2;
+  const bright='#a8e063', edge='rgba(20,35,10,.55)';
+  // 先画描边层（略粗、深色），再画亮色主体，保证深浅格上都清晰
+  const shape=(color,extra)=>{
+    const sw=+lineW+extra;
+    return `<circle cx="${p1.x}" cy="${p1.y}" r="${tailR+extra/2}" fill="${color}"/>`
+      + `<line x1="${sx}" y1="${sy}" x2="${bx}" y2="${by}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round"/>`
+      + `<polygon points="${ex},${ey} ${hx1},${hy1} ${hx2},${hy2}" fill="${color}" stroke="${color}" stroke-width="${extra}" stroke-linejoin="round"/>`;
+  };
+  svg.innerHTML=shape(edge,cell*.045)+shape(bright,0);
 }
 function updateTurn(){const w=state.cur.turn==='w';$('turnDot').className='dot '+(w?'w':'b');$('turnText').textContent=(w?'白方':'黑方')+'走';}
 function setStatus(t,cls){$('status').className='status'+(cls?' '+cls:'');$('status').textContent=t;}
