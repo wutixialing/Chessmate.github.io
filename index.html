@@ -762,14 +762,17 @@ function rebuild(fen,moves,keepPlay){
 }
 
 /* ===== Stockfish WASM (Web Worker) =====
-   wasm 文件 1.8MB，GitHub Pages 偶发 502 导致卡在"加载中"。
-   双线路：主线路走本站 Pages，超时/失败自动切 jsdelivr CDN；失败可点状态栏重试。 */
+   wasm 文件 1.8MB，已完整存放在本仓库 engine/ 目录。
+   GitHub Pages 直传大文件偶发极慢/502，故优先走 CDN（10 秒下完），
+   本地仓库作为兜底；超时/失败自动切线路，全部失败可点状态栏重试。 */
 const WASM_CDNS=[
   'https://cdn.jsdelivr.net/gh/xiaozongzi-0530/Chessmate.github.io@main/engine/stockfish-19-lite-single.wasm',
-  'https://fastly.jsdelivr.net/gh/xiaozongzi-0530/Chessmate.github.io@main/engine/stockfish-19-lite-single.wasm'
+  'https://fastly.jsdelivr.net/gh/xiaozongzi-0530/Chessmate.github.io@main/engine/stockfish-19-lite-single.wasm',
+  new URL('engine/stockfish-19-lite-single.wasm',location.href).href  // 本地仓库兜底
 ];
+const ENGINE_LABELS=['CDN 主线路','CDN 备用线路','本地仓库线路'];
 let engineLine=0,engineLoadTimer=null,engineRetryTimer=null;
-function engineLineLabel(){return engineLine===0?'本站线路':'备用线路 '+engineLine;}
+function engineLineLabel(){return ENGINE_LABELS[engineLine]||('线路 '+engineLine);}
 function initEngine(line){
   engineLine=(line==null?engineLine:line);
   clearTimeout(engineLoadTimer);
@@ -778,11 +781,8 @@ function initEngine(line){
   $('enginePill').textContent='引擎加载中 · '+engineLineLabel();
   $('enginePill').className='engine-pill';
   $('enginePill').onclick=null;
-  // 主线路：不传 hash，Worker 默认取同源 engine/stockfish.wasm（实际文件名靠 hash 指定）
   // 统一通过 hash 指定 wasm 绝对路径，避免文件名不一致
-  const wasmUrl=engineLine===0
-    ? new URL('engine/stockfish-19-lite-single.wasm',location.href).href
-    : WASM_CDNS[engineLine-1];
+  const wasmUrl=WASM_CDNS[engineLine];
   let workerUrl='engine/stockfish-19-lite-single.js#'+encodeURIComponent(wasmUrl);
   try{engine=new Worker(workerUrl);}catch(e){engineFail();return;}
   engine.onmessage=e=>{const line=String(e.data||'');
@@ -796,15 +796,15 @@ function initEngine(line){
   };
   engine.onerror=e=>{if(!engineReady)engineFail();};
   engine.postMessage('uci');engine.postMessage('isready');
-  // 12 秒仍未就绪则切换线路
+  // 30 秒仍未就绪则切换线路（大文件下载慢，给足时间）
   clearTimeout(engineLoadTimer);
-  engineLoadTimer=setTimeout(()=>{if(!engineReady)engineFail();},12000);
+  engineLoadTimer=setTimeout(()=>{if(!engineReady)engineFail();},30000);
 }
 function engineFail(){
   clearTimeout(engineLoadTimer);
   if(engine){try{engine.terminate();}catch(e){}engine=null;}
   engineReady=false;
-  if(engineLine<WASM_CDNS.length){
+  if(engineLine<WASM_CDNS.length-1){
     // 还有备用线路，自动切换（延迟 300ms 避免连击）
     $('enginePill').textContent='切换备用线路…';
     clearTimeout(engineRetryTimer);
