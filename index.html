@@ -295,7 +295,7 @@ body.replaying .evalbar,body.replaying .evaltag{visibility:hidden}
     <!-- 左：棋盘 + 控件 -->
     <div>
       <div class="board-area">
-        <div class="evalbar" id="evalbar" title="客观评估优势 · Stockfish 实时计算（白方视角）">
+        <div class="evalbar" id="evalbar" title="客观评估优势 · 引擎实时计算（白方视角）">
           <div class="evalfill" id="evalFill"></div>
           <div class="evalpct wpct" id="winW">50%</div>
           <div class="evalpct bpct" id="winB">50%</div>
@@ -367,7 +367,7 @@ body.replaying .evalbar,body.replaying .evaltag{visibility:hidden}
           <div class="setting-row"><span>深度</span><input type="range" id="depth" min="6" max="20" value="12"><span class="val" id="depthV">12</span></div>
           <div class="setting-row"><span>候选数</span><select id="multipv"><option>3</option><option selected>5</option><option>8</option></select></div>
         </div>
-        <div class="hint">最佳走法与着法评注均<b>自动</b>完成：每走一步立即显示引擎推荐着法（棋盘箭头 + 下方结果区），无需点按钮。引擎在浏览器本地运行（Stockfish 19 WASM），无需服务器、不上传局面。首次加载约 2MB。</div>
+        <div class="hint">最佳走法与着法评注均<b>自动</b>完成：每走一步立即显示引擎推荐着法（棋盘箭头 + 下方结果区），无需点按钮。引擎在浏览器本地运行，无需服务器、不上传局面。首次加载约 2MB。</div>
       </div>
 
       <div class="card" style="margin-top:18px">
@@ -385,7 +385,7 @@ body.replaying .evalbar,body.replaying .evaltag{visibility:hidden}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">走一步后自动显示最佳走法<br>着法会同时用箭头标在棋盘上</div>
     </div>
-    <div class="note">ChessMate · 基于 Stockfish 19（WASM，浏览器本地运行）。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法/箭头/胜率、不可悔棋，退出后恢复；但逐着给出 chess.com 原图评注。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：采用 <b>chess.com 原版分级标准</b>（Expected Points / 胜率损失模型）：把引擎分数换算成胜率，按丢失胜率划分等级（不错&lt;2% / 尚可&lt;5% / 不准确&lt;10% / 失误&lt;20% / 败着≥20%），妙手与好棋按 chess.com 的弃子与关键着法规则单独判定。使用 <b>chess.com 原版图标</b>，棋盘只显示<b>最新一步</b>的徽章。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 引擎在浏览器本地运行。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法/箭头/胜率、不可悔棋，退出后恢复；但逐着给出 chess.com 原图评注。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：采用 <b>chess.com 原版分级标准</b>（Expected Points / 胜率损失模型）：把引擎分数换算成胜率，按丢失胜率划分等级（不错&lt;2% / 尚可&lt;5% / 不准确&lt;10% / 失误&lt;20% / 败着≥20%），妙手与好棋按 chess.com 的弃子与关键着法规则单独判定。使用 <b>chess.com 原版图标</b>，棋盘只显示<b>最新一步</b>的徽章。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -1051,7 +1051,7 @@ function renderReplayResult(){
   box.querySelectorAll('td[data-ply]').forEach(td=>td.onclick=()=>{stopReplayTimer();replayGoto(+td.dataset.ply);});
 }
 
-/* ===== Stockfish WASM (Web Worker) =====
+/* ===== 内置引擎 WASM (Web Worker) =====
    wasm 文件 1.8MB，已完整存放在本仓库 engine/ 目录。
    GitHub Pages 直传大文件偶发极慢/502，故优先走 CDN（10 秒下完），
    本地仓库作为兜底；超时/失败自动切线路，全部失败可点状态栏重试。 */
@@ -1079,7 +1079,7 @@ function initEngine(line){
     if(line==='uciok'||line==='readyok'){
       if(!engineReady){
         engineReady=true;clearTimeout(engineLoadTimer);
-        $('enginePill').textContent='Stockfish 19 · 就绪';$('enginePill').className='engine-pill ready';
+        $('enginePill').textContent='引擎就绪';$('enginePill').className='engine-pill ready';
         quickEval(); // 引擎就绪即计算客观优势
       }
     }
@@ -1562,7 +1562,7 @@ function renderReview(){
     ${standardPanelHtml()}
     <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="revsum">${sum}</div>
-    <div class="hint">采用 chess.com 原版分级：Stockfish 深度 11 分析每步走子前后的胜率变化，按丢失胜率划分等级（&lt;2% 不错 / &lt;5% 尚可 / &lt;10% 不准确 / &lt;20% 失误 / ≥20% 败着），妙手/好棋按弃子与关键着法规则单独判定。将鼠标停在标签上可看损失兵数。此为客观引擎评注，与风格偏好无关。</div>`;
+    <div class="hint">采用 chess.com 原版分级：引擎深度 11 分析每步走子前后的胜率变化，按丢失胜率划分等级（&lt;2% 不错 / &lt;5% 尚可 / &lt;10% 不准确 / &lt;20% 失误 / ≥20% 败着），妙手/好棋按弃子与关键着法规则单独判定。将鼠标停在标签上可看损失兵数。此为客观引擎评注，与风格偏好无关。</div>`;
 }
 function analyze(){
   if(state.busy)return;
@@ -1573,7 +1573,7 @@ function analyze(){
   const ls=legalMoves(state.cur);
   if(!ls.length){state.analysis={over:true};renderResult();renderBoard();return;}
   state.busy=true;
-  $('result').innerHTML='<div class="loading"><div class="spin"></div>Stockfish 正在思考…</div>';
+  $('result').innerHTML='<div class="loading"><div class="spin"></div>引擎正在思考…</div>';
   const depth=+$('depth').value,mpv=+$('multipv').value;
   runSearch(toFen(state.cur),depth,mpv,lines=>{
     if(lines===null){setStatus('引擎未就绪','err');state.busy=false;return;}
