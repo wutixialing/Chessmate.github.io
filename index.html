@@ -816,6 +816,7 @@ async function onSquare(sq){
     m=cand.find(x=>x.promo===pr)||cand[0];
   }
   state.selected=null;
+  const to=sq;
   const san=sanOf(state.cur,m);
   stageAuto(state.cur,m,san); // 对弈与摆棋都评注
   state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
