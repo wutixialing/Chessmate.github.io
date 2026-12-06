@@ -1016,7 +1016,7 @@ function annotatePlay(done){
         const a=Math.max(-1000,Math.min(1000,whiteCp));
         const beforeMover=p.mover==='w'?b:-b, afterMover=p.mover==='w'?a:-a;
         const gain=afterMover-beforeMover, loss=Math.max(0,-gain);
-        const cls=classifyMove(beforeMover,afterMover,p.sac);
+        const cls=classifyMove(beforeMover,afterMover,p.sac,p.isBest);
         state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
           evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
         state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
@@ -1072,7 +1072,7 @@ function quickEval(done){
       const a=Math.max(-1000,Math.min(1000,whiteCp));
       const beforeMover=p.mover==='w'?b:-b, afterMover=p.mover==='w'?a:-a;
       const gain=afterMover-beforeMover, loss=Math.max(0,-gain);
-      const cls=classifyMove(beforeMover,afterMover,p.sac);
+      const cls=classifyMove(beforeMover,afterMover,p.sac,p.isBest);
       state.autoRows.push({no:state.autoRows.length+1,san:p.san,mover:p.mover,...cls,loss,
         evalB:(beforeMover/100).toFixed(1),evalA:(afterMover/100).toFixed(1)});
       state.autoCounts[cls.cls]=(state.autoCounts[cls.cls]||0)+1;
@@ -1103,7 +1103,10 @@ function isSacrifice(st,m){
 function stageAuto(st,m,san){
   if(!state.showAuto)return;
   // stageAuto 在 state.moves.push() 之前调用，本步即将写入的索引就是当前 length
-  state.autoPending={mover:st.turn,san,to:m.to,idx:state.moves.length,sac:isSacrifice(st,m)};
+  // 此时 state.autoBest 是「走子前局面」的最佳着法，用于判定本步是否为 ★ 最佳着法
+  const ab=state.autoBest;
+  const isBest=!!(ab&&ab.from===m.from&&ab.to===m.to);
+  state.autoPending={mover:st.turn,san,to:m.to,from:m.from,idx:state.moves.length,sac:isSacrifice(st,m),isBest};
 }
 /* 终局那步 quickEval 会跳过，在这里补上评注 */
 function flushAutoOnOver(){
@@ -1143,7 +1146,7 @@ function renderAutoView(){
   // 自动评注棋谱表
   let tableHtml='';
   if(rows.length){
-    const names={brilliant:'妙手',great:'好棋',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
+    const names={brilliant:'妙手',great:'好棋',best:'最佳着法',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
     let tr='';
     for(let i=0;i<rows.length;i+=2){const w=rows[i],b=rows[i+1];
       tr+=`<tr><td class="revno">${i/2+1}</td><td>${badgeHtml(w)}</td><td>${badgeHtml(b)}</td></tr>`;}
@@ -1211,13 +1214,27 @@ function evalCpFromLines(lines,turn){
    标准阈值：Excellent<0.02 / Good<0.05 / Inaccuracy<0.10 / Mistake<0.20 / Blunder≥0.20
    特殊：Brilliant=真实弃子且走后不劣、走前非必胜；Great=扭转局势的关键着法 */
 function winProb(cp){return 1/(1+Math.exp(-0.00368208*cp));}
-function classifyMove(beforeMover,afterMover,sac){
+/* 从引擎搜索结果里取最佳着法 UCI（取最高深度那行 pv 首着） */
+function bestUciFromLines(lines){
+  let pv=null,bd=-1;
+  for(const l of lines){
+    const di=l.match(/\bdepth\s+(\d+)/);const d=di?+di[1]:0;
+    const m=l.match(/\bpv\s+(.+)$/);
+    if(m&&d>=bd){bd=d;pv=m;}
+  }
+  if(!pv)return null;
+  return pv[1].trim().split(/\s+/)[0]||null;
+}
+/* isBest：这步是否就是引擎推荐的最佳着法（chess.com 标绿色五角星 ★） */
+function classifyMove(beforeMover,afterMover,sac,isBest){
   const wpB=winProb(beforeMover),wpA=winProb(afterMover);
   const lost=Math.max(0,wpB-wpA); // 丢失的胜率(expected points)，0-1
   // 妙手 !!：真实弃子 + 走后不劣(胜率≥0.45) + 走前并非已经必胜(<0.80) + 几乎没丢分
   if(sac&&wpA>=0.45&&wpB<0.80&&lost<0.02)return {sym:'!!',cls:'brilliant',label:'妙手'};
   // 好棋 !：关键着法——把劣势/均势转成优势（胜率跨过 0.5 且明显提升）
   if(lost<0.02&&wpB<0.5&&wpA>=0.55)return {sym:'!',cls:'great',label:'好棋'};
+  // 最佳着法 ★：走的就是引擎首选，且没丢分（妙手/好棋等特殊标记优先）
+  if(isBest&&lost<0.05)return {sym:'★',cls:'best',label:'最佳着法'};
   if(lost<0.02)return {sym:'✓',cls:'excellent',label:'不错'};
   if(lost<0.05)return {sym:'✓',cls:'good',label:'尚可'};
   if(lost<0.10)return {sym:'?!',cls:'inacc',label:'不准确'};
@@ -1260,7 +1277,9 @@ function startReview(){
         const afterMover =s.mover==='w'?(cpA||0):-(cpA||0);   // 走子方视角：走子后
         const gain=afterMover-beforeMover;                    // 走子方获得（负=损失，单位兵）
         const loss=Math.max(0,-gain);
-        scores[idx]={cpB,cpA,beforeMover,afterMover,gain,loss};
+        const bestU=bestUciFromLines(linesB||[]);
+        const isBest=!!(bestU&&bestU.toLowerCase()===String(state.moves[idx]).toLowerCase());
+        scores[idx]={cpB,cpA,beforeMover,afterMover,gain,loss,isBest};
         idx++;myReview.done=idx*2;renderReview();
         setTimeout(next,0);
       });
@@ -1273,7 +1292,7 @@ function finishReview(scores,depth,R){
   const c={};
   R.rows=R.steps.map((s,i)=>{
     const sc=scores[i]||{loss:0,gain:0,beforeMover:0,afterMover:0};
-    const cls=classifyMove(sc.beforeMover,sc.afterMover,s.sac);
+    const cls=classifyMove(sc.beforeMover,sc.afterMover,s.sac,sc.isBest);
     c[cls.cls]=(c[cls.cls]||0)+1;
     return {no:i+1,san:s.san,mover:s.mover,...cls,loss:sc.loss,
             evalB:(sc.beforeMover/100).toFixed(1),evalA:(sc.afterMover/100).toFixed(1)};
@@ -1305,6 +1324,7 @@ function standardPanelHtml(){
     <hr>
     <div class="std-row">${badgeImg('brilliant')}<span><b>妙手 !!</b> 真实弃子、走后不劣、走前并非必胜</span></div>
     <div class="std-row">${badgeImg('great')}<span><b>好棋 !</b> 劣势/均势翻转为优势的关键着法</span></div>
+    <div class="std-row">${badgeImg('best')}<span><b>最佳着法 ★</b> 走的就是引擎首选（且未丢分）</span></div>
     <div style="margin-top:6px">妙手与好棋极罕见，须同时满足 chess.com 的额外条件。</div>
   </div>`;
 }
@@ -1329,12 +1349,12 @@ function renderReview(){
     const w=R.rows[i],b=R.rows[i+1];
     rows+=`<tr><td class="revno">${i/2+1}</td><td>${badgeHtml(w)}</td><td>${badgeHtml(b)}</td></tr>`;
   }
-  const names={brilliant:'妙手',great:'好棋',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
+  const names={brilliant:'妙手',great:'好棋',best:'最佳着法',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
   const sum=Object.keys(R.counts).map(k=>`<span>${names[k]} <b>${R.counts[k]}</b></span>`).join('');
   box.innerHTML=`
     <div class="stitle"><span>着法评注 · chess.com 风格</span><span>共 ${R.rows.length} 步</span></div>
     <div class="revlegend">
-      <span>${badgeImg('brilliant')}妙手</span><span>${badgeImg('great')}好棋</span>
+      <span>${badgeImg('brilliant')}妙手</span><span>${badgeImg('great')}好棋</span><span>${badgeImg('best')}最佳着法</span>
       <span>${badgeImg('excellent')}不错</span><span>${badgeImg('inacc')}不准确</span>
       <span>${badgeImg('mistake')}失误</span><span>${badgeImg('blunder')}败着</span>
     </div>
@@ -1403,7 +1423,7 @@ function renderResult(){
     // 对弈中：只显示逐着评注（chess.com 图标），绝不显示最佳走法/胜率等指导
     const rows=state.autoRows;
     if(!rows.length){box.innerHTML='<div class="empty"><img class="big" src="piece/bP.svg" alt="">对弈中 · 不显示走法提示<br>走子后会自动给出着法评注</div>';return;}
-    const names={brilliant:'妙手',great:'好棋',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
+    const names={brilliant:'妙手',great:'好棋',best:'最佳着法',excellent:'不错',good:'尚可',inacc:'不准确',mistake:'失误',blunder:'败着'};
     let tr='';
     for(let i=0;i<rows.length;i+=2){const w=rows[i],b=rows[i+1];
       tr+=`<tr><td class="revno">${i/2+1}</td><td>${badgeHtml(w)}</td><td>${badgeHtml(b)}</td></tr>`;}
