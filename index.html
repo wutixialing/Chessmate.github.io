@@ -145,6 +145,10 @@ body.playing .evaltag{visibility:hidden}
   cursor:pointer;font-size:13px;transition:.12s}
 .iconbtn:hover{background:#3b3834}
 .iconbtn:disabled{opacity:.4;cursor:not-allowed}
+.btn-leisure{background:var(--green);color:#1a1a1a;border-color:var(--green);font-weight:700}
+.btn-leisure:hover{background:var(--green-hi)}
+.btn-leisure.on{background:var(--danger);color:#fff;border-color:var(--danger)}
+.btn-leisure.on:hover{filter:brightness(1.12)}
 
 /* 卡片 / 控件 */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:18px}
@@ -316,7 +320,8 @@ body.watching .replaybar{display:none}
       </div>
       <div class="boardbar">
         <div class="turnbar"><span class="dot w" id="turnDot"></span><span id="turnText">白方走</span><span class="evaltag">⚖ 客观优势 <b id="evalTagNum">0.0</b> · 胜率 <b id="winTag">50 / 50</b></span></div>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="iconbtn btn-leisure" id="btnLeisure" title="让两个引擎互相对弈，每步0.5秒">⚔ 引擎斗蛐蛐</button>
           <button class="iconbtn" id="btnFlip" title="翻转棋盘">翻转</button>
           <button class="iconbtn" id="btnUndo" title="悔棋">悔棋</button>
           <button class="iconbtn" id="btnReset" title="重开">重开</button>
@@ -1076,6 +1081,9 @@ function renderReplayResult(){
 
 /* ===== AI 对战观战：双方均由引擎走子，每步间隔 0.5 秒 ===== */
 function watchTag(text,cls){const el=$('watchTag');if(el){el.textContent=text;el.className='watch-tag'+(cls==='ok'?'':' i');}}
+function syncLeisure(){const b=$('btnLeisure');if(!b)return;
+  if(state.watch.active){b.classList.add('on');b.textContent='⏹ 停止斗蛐蛐';}
+  else{b.classList.remove('on');b.textContent='⚔ 引擎斗蛐蛐';}}
 function startWatch(){
   if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
   if(state.play.active)stopPlay();
@@ -1090,7 +1098,8 @@ function startWatch(){
   $('btnPlay').disabled=true;$('btnPlayReset').disabled=true;
   clearGuidance();
   rebuild(START,[],true); // keepPlay 避免触发 stopPlay
-  watchTag('对局进行中','ok');setStatus('AI 对战开始 · 每步 0.5 秒','ok');
+  watchTag('对局进行中','ok');setStatus('引擎斗蛐蛐开始 · 每步 0.5 秒','ok');
+  syncLeisure();
   watchNext();
 }
 function stopWatch(silent){
@@ -1104,8 +1113,8 @@ function stopWatch(silent){
   $('btnPlay').disabled=false;$('btnPlayReset').disabled=!state.play.active;
   // 中途/终局都把对局存入本地复盘，方便回看
   if(hadMoves&&!state.watch.saved){state.watch.saved=true;saveCurrentGame('play',true);}
-  watchTag(hadMoves?'已停止 · 已存档':'已停止');
-  if(!silent)setStatus(hadMoves?'AI 对战已停止 · 对局已存入复盘':'AI 对战已停止','ok');
+  watchTag(hadMoves?'已停止 · 已存档':'已停止');syncLeisure();
+  if(!silent)setStatus(hadMoves?'引擎斗蛐蛐已停 · 对局已存入复盘':'引擎斗蛐蛐已停','ok');
   // 恢复到可分析状态：以当前终局局面重新评估
   if(!state.over)quickEval();
   renderResult();
@@ -1131,11 +1140,12 @@ function watchNext(){
     refreshGameOver();
     if(state.over){ // 终局：标记已落子，稍后由 stopWatch 存档
       watchTag(state.over.title,'ok');
-      setStatus('AI 对战结束 · '+state.over.title,'ok');
+      setStatus('引擎斗蛐蛐结束 · '+state.over.title,'ok');
       renderWatchResult(mover,san);
       stopWatchTimer();
       if(!state.watch.saved){state.watch.saved=true;saveCurrentGame('play',true);}
       state.watch.active=false;
+      syncLeisure();
       document.body.classList.remove('watching');
       $('btnWatch').disabled=false;$('btnWatchStop').disabled=true;
       $('btnUndo').disabled=false;$('btnReset').disabled=false;
@@ -1847,6 +1857,7 @@ $('rpExit').onclick=exitReplay;
 /* AI 对战观战事件 */
 $('btnWatch').onclick=startWatch;
 $('btnWatchStop').onclick=()=>stopWatch();
+$('btnLeisure').onclick=()=>{if(state.watch.active)stopWatch();else startWatch();};
 
 window.addEventListener('keydown',e=>{
   if(!state.replay.active)return;
