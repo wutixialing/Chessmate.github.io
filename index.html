@@ -253,6 +253,10 @@ td.pv{color:var(--muted);font-size:12px;font-family:ui-monospace,monospace}
 .note{font-size:11px;color:var(--muted);margin-top:20px;line-height:1.7;border-top:1px solid var(--line);padding-top:14px}
 /* ===== 本地复盘 ===== */
 body.replaying .evalbar,body.replaying .evaltag{visibility:hidden}
+body.watching .evalbar,body.watching .evaltag{visibility:hidden}
+body.watching .replaybar{display:none}
+.watch-tag{color:var(--green);font-size:12px;font-weight:700;margin-left:8px}
+.watch-tag.i{color:var(--muted);font-weight:400}
 .rp-count{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}
 .replay-list{margin-top:12px;display:flex;flex-direction:column;gap:8px;max-height:300px;overflow:auto}
 .rp-empty{color:var(--muted);font-size:12px;padding:14px 4px;text-align:center}
@@ -345,6 +349,21 @@ body.replaying .evalbar,body.replaying .evaltag{visibility:hidden}
         <div class="hint" id="playHint">开始后你走一步、电脑自动应一步。电脑始终全力应战（Skill 20，不放水），档位 1–5 仅调整思考深度。对弈中逐着给出 chess.com 风格评注（棋子右上角图标），但不显示最佳走法/箭头/胜率、不可悔棋；退出对弈后恢复提示。</div>
       </div>
 
+      <div class="card playcard" style="margin-top:18px">
+        <h2>AI 对战 <span class="watch-tag i" id="watchTag">未开始</span></h2>
+        <div class="play-opts">
+          <div class="field"><label>双方棋力</label><select id="watchLevel">
+            <option value="1">1 · 入门</option><option value="2">2 · 初级</option>
+            <option value="3" selected>3 · 中级</option><option value="4">4 · 高级</option><option value="5">5 · 大师</option>
+          </select></div>
+        </div>
+        <div class="play-btns">
+          <button class="btn btn-green" id="btnWatch">开始观战</button>
+          <button class="btn" id="btnWatchStop" disabled>停止</button>
+        </div>
+        <div class="hint">白方与黑方都由引擎自动走子，每步间隔 0.5 秒，像看两个 AI 对弈。棋力档位只调思考深度（Skill 恒为 20）。观战中不显示走法指导；终局自动存入本地复盘，可逐着回看。随时可点「停止」。</div>
+      </div>
+
       <div class="card" style="margin-top:18px">
         <h2>摆局面</h2>
         <div class="field">
@@ -385,7 +404,7 @@ body.replaying .evalbar,body.replaying .evaltag{visibility:hidden}
     <div class="result-card"><div id="result">
       <div class="empty"><img class="big" src="piece/bP.svg" alt="">走一步后自动显示最佳走法<br>着法会同时用箭头标在棋盘上</div>
     </div>
-    <div class="note">ChessMate · 引擎在浏览器本地运行。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法/箭头/胜率、不可悔棋，退出后恢复；但逐着给出 chess.com 原图评注。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：采用 <b>chess.com 原版分级标准</b>（Expected Points / 胜率损失模型）：把引擎分数换算成胜率，按丢失胜率划分等级（不错&lt;2% / 尚可&lt;5% / 不准确&lt;10% / 失误&lt;20% / 败着≥20%），妙手与好棋按 chess.com 的弃子与关键着法规则单独判定。使用 <b>chess.com 原版图标</b>，棋盘只显示<b>最新一步</b>的徽章。全部为纯引擎客观计算，不含风格偏好。</div>
+    <div class="note">ChessMate · 引擎在浏览器本地运行。棋盘左侧为 <b>客观评估优势条</b>（lichess 风格）：每步自动用引擎实时计算，白色区域越大表示白方越占优，数字为白方视角的分数（单位：兵），将杀显示 M+步数。<b>终局自动判定</b>：将杀（显示获胜方）、逼和、子力不足、50 回合规则、三次重复局面。<b>人机对弈</b>：选我执与棋力 1–5，你走一步电脑应一步；电脑始终全力（Skill 20，不放水），档位仅调思考深度。<b>对弈无指导</b>：对弈中不显示最佳走法/箭头/胜率、不可悔棋，退出后恢复；但逐着给出 chess.com 原图评注。<b>自动最佳走法</b>（分析/摆棋模式）：每走一步自动用引擎算出最佳着法，用箭头标在棋盘上并在结果区显示 SAN、分数与后续变例。<b>自动评注</b>：采用 <b>chess.com 原版分级标准</b>（Expected Points / 胜率损失模型）：把引擎分数换算成胜率，按丢失胜率划分等级（不错&lt;2% / 尚可&lt;5% / 不准确&lt;10% / 失误&lt;20% / 败着≥20%），妙手与好棋按 chess.com 的弃子与关键着法规则单独判定。使用 <b>chess.com 原版图标</b>，棋盘只显示<b>最新一步</b>的徽章。<b>AI 对战</b>：白黑双方都由引擎自动走子，每步 0.5 秒，终局自动存档。<b>本地复盘</b>：对局存入本浏览器 localStorage，可逐着回看、点着法跳转、自动播放。全部为纯引擎客观计算，不含风格偏好。</div>
     </div>
   </div>
 </div>
@@ -612,7 +631,9 @@ const state={baseFen:START,moves:[],cur:parseFen(START),selected:null,flipped:fa
   stepBadges:{},moveBadges:{},
   // 本地复盘：savedGame=null 表示不在复盘；ply 为当前查看的步数（0=开局）
   replay:{active:false,game:null,ply:0,positions:[],timer:null},
-  play:{active:false,color:'w',level:3,thinking:false,saved:false}};
+  play:{active:false,color:'w',level:3,thinking:false,saved:false},
+  // AI 对战观战：双方均由引擎走子，每步间隔 0.5 秒
+  watch:{active:false,timer:null,saved:false}};
 /* 对弈棋力档位仅控制思考深度（越快越浅），Skill 恒为 20 —— 电脑始终全力，不放水 */
 const PLAY_LEVELS={1:{depth:6,skill:20},2:{depth:8,skill:20},3:{depth:10,skill:20},
                   4:{depth:12,skill:20},5:{depth:16,skill:20}};
@@ -682,7 +703,7 @@ function renderBoard(){
     }
     if(state.last&&(state.last.from===sq||state.last.to===sq))d.classList.add('last');
     const bhi=state.autoBest||(state.analysis&&!state.analysis.over&&state.analysis.best);
-    if(!state.over&&!state.play.active&&!state.replay.active&&bhi&&(bhi.from===sq||bhi.to===sq))d.classList.add('best');
+    if(!state.over&&!state.play.active&&!state.replay.active&&!state.watch.active&&bhi&&(bhi.from===sq||bhi.to===sq))d.classList.add('best');
     if(state.inCheck&&p===(state.cur.turn==='w'?'K':'k'))d.classList.add('check');
     d.onclick=()=>onSquare(sq);
     boardEl.appendChild(d);
@@ -695,7 +716,7 @@ function sqPos(sq,cell){const f=FILES.indexOf(sq[0]),r=+sq[1]-1;
   return{x:(col+.5)*cell,y:(row+.5)*cell};}
 function drawArrow(){
   svg.innerHTML='';
-  if(state.over||state.play.active||state.replay.active)return; // 对弈/复盘中不显示任何走法指导
+  if(state.over||state.play.active||state.replay.active||state.watch.active)return; // 对弈/复盘/观战中不显示任何走法指导
   const b=state.autoBest||(state.analysis&&!state.analysis.over&&state.analysis.best);
   if(!b||!b.from||!b.to)return;
   const cell=boardEl.clientWidth/8;
@@ -760,6 +781,7 @@ function clearGuidance(){ // 对弈中：清除所有最佳走法提示与评注
 }
 function startPlay(){
   if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
+  if(state.watch.active)stopWatch(true);
   state.play.color=$('playColor').value;
   state.play.level=+$('playLevel').value;
   state.play.active=true;state.play.thinking=false;state.play.saved=false;
@@ -851,7 +873,7 @@ function askPromotion(color){
 async function onSquare(sq){
   // 注意：走子是纯前端状态变更，不依赖引擎。绝不能被 state.busy 拦住——
   // 否则一次引擎搜索卡住就会让整个棋盘永久"点不动"。仅终局时禁止走子。
-  if(state.over||state.replay.active)return; // 终局或复盘中：棋盘只读
+  if(state.over||state.replay.active||state.watch.active)return; // 终局/复盘/观战中：棋盘只读
   if(document.getElementById('promoModal'))return; // 升变弹窗打开时，遮罩已接管点击
   const turn=state.cur.turn;
   const pc=state.cur.board[sq2rc(sq)[0]][sq2rc(sq)[1]];
@@ -975,6 +997,7 @@ function startReplay(id){
   if(!g){setStatus('存档不存在','err');return;}
   stopReplayTimer();
   if(state.play.active)stopPlay();
+  if(state.watch.active)stopWatch(true);
   state.replay.active=true;state.replay.game=g;
   state.replay.positions=buildReplayPositions(g);
   document.body.classList.add('replaying');
@@ -1049,6 +1072,98 @@ function renderReplayResult(){
     <table class="revtable rp-table"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="hint">这是保存在本浏览器的对局存档。用棋盘下方导航逐着回看，或点上方着法直接跳转；复盘中不走子、不改变存档。点「退出复盘」返回。</div>`;
   box.querySelectorAll('td[data-ply]').forEach(td=>td.onclick=()=>{stopReplayTimer();replayGoto(+td.dataset.ply);});
+}
+
+/* ===== AI 对战观战：双方均由引擎走子，每步间隔 0.5 秒 ===== */
+function watchTag(text,cls){const el=$('watchTag');if(el){el.textContent=text;el.className='watch-tag'+(cls==='ok'?'':' i');}}
+function startWatch(){
+  if(!engineReady){setStatus('引擎尚未就绪，请稍候','err');return;}
+  if(state.play.active)stopPlay();
+  if(state.replay.active)exitReplay();
+  stopWatchTimer();
+  const lvl=+$('watchLevel').value;
+  state.watch.active=true;state.watch.saved=false;
+  state.watch.depth=(PLAY_LEVELS[lvl]||PLAY_LEVELS[3]).depth;
+  document.body.classList.add('watching');
+  $('btnWatch').disabled=true;$('btnWatchStop').disabled=false;
+  $('btnUndo').disabled=true;$('btnReset').disabled=true;
+  $('btnPlay').disabled=true;$('btnPlayReset').disabled=true;
+  clearGuidance();
+  rebuild(START,[],true); // keepPlay 避免触发 stopPlay
+  watchTag('对局进行中','ok');setStatus('AI 对战开始 · 每步 0.5 秒','ok');
+  watchNext();
+}
+function stopWatch(silent){
+  if(!state.watch.active)return;
+  stopWatchTimer();
+  const hadMoves=state.moves.length>0;
+  state.watch.active=false;
+  document.body.classList.remove('watching');
+  $('btnWatch').disabled=false;$('btnWatchStop').disabled=true;
+  $('btnUndo').disabled=false;$('btnReset').disabled=false;
+  $('btnPlay').disabled=false;$('btnPlayReset').disabled=!state.play.active;
+  // 中途/终局都把对局存入本地复盘，方便回看
+  if(hadMoves&&!state.watch.saved){state.watch.saved=true;saveCurrentGame('play',true);}
+  watchTag(hadMoves?'已停止 · 已存档':'已停止');
+  if(!silent)setStatus(hadMoves?'AI 对战已停止 · 对局已存入复盘':'AI 对战已停止','ok');
+  // 恢复到可分析状态：以当前终局局面重新评估
+  if(!state.over)quickEval();
+  renderResult();
+}
+function stopWatchTimer(){if(state.watch.timer){clearTimeout(state.watch.timer);state.watch.timer=null;}}
+function watchNext(){
+  if(!state.watch.active||state.over)return;
+  const fen=toFen(state.cur),depth=state.watch.depth;
+  engineMove(fen,depth,20,uci=>{
+    if(!state.watch.active)return; // 期间被停止
+    if(!uci){watchTag('引擎无棋可走');setStatus('引擎无棋可走','err');stopWatch(true);return;}
+    const m=moveFromUci(state.cur,uci);
+    if(!m){stopWatch(true);return;}
+    const san=sanOf(state.cur,m),mover=state.cur.turn;
+    state.moves.push(uciOf(m));state.cur=applyMove(state.cur,m);
+    state.keys.push(boardKey(state.cur));
+    state.last={from:m.from,to:m.to};state.pendingDrop=m.to;state.dropFrom=m.from;
+    state.analysis=null;state.review=null;state.autoBest=null;state.moveBadges={};state.selected=null;
+    state.inCheck=inCheck(state.cur,state.cur.turn);
+    $('moves').value=state.moves.join(' ');
+    updateTurn();renderBoard();
+    renderWatchResult(mover,san);
+    refreshGameOver();
+    if(state.over){ // 终局：标记已落子，稍后由 stopWatch 存档
+      watchTag(state.over.title,'ok');
+      setStatus('AI 对战结束 · '+state.over.title,'ok');
+      renderWatchResult(mover,san);
+      stopWatchTimer();
+      if(!state.watch.saved){state.watch.saved=true;saveCurrentGame('play',true);}
+      state.watch.active=false;
+      document.body.classList.remove('watching');
+      $('btnWatch').disabled=false;$('btnWatchStop').disabled=true;
+      $('btnUndo').disabled=false;$('btnReset').disabled=false;
+      $('btnPlay').disabled=false;$('btnPlayReset').disabled=false;
+      return;
+    }
+    watchTag('第 '+state.moves.length+' 步','ok');
+    state.watch.timer=setTimeout(watchNext,500);
+  });
+}
+function renderWatchResult(lastMover,lastSan){
+  const box=$('result');
+  const rows=state.moves;
+  const half=Math.ceil(rows.length/2);
+  let tr='';
+  for(let i=0;i<rows.length;i+=2){
+    const w=rows[i],b=rows[i+1];
+    const cell=u=>u?`<span class="revmove">${escHtml(u)}</span>`:'';
+    tr+=`<tr><td class="revno">${i/2+1}</td><td>${cell(w)}</td><td>${cell(b)}</td></tr>`;
+  }
+  const o=state.over;
+  box.innerHTML=`
+    <div class="replay-info"><span>模式 <b>AI 对战</b></span><span>双方棋力 <b>${$('watchLevel').value}</b></span>
+      <span>已走 <b>${rows.length}</b> 步</span><span>${state.watch.active?'<b class="rp-result">对局进行中</b>':(o?'<b class="rp-result">'+escHtml(o.title)+'</b>':'已停止')}</span></div>
+    ${lastSan?`<div style="text-align:center;color:var(--muted);font-size:12px;margin:4px 0 10px">最新：${lastMover==='w'?'白':'黑'}方 <b style="color:var(--text)">${escHtml(lastSan)}</b></div>`:''}
+    <div class="stitle"><span>实况着法（UCI）</span><span>每步 0.5 秒</span></div>
+    <table class="revtable"><thead><tr><th>#</th><th>白方</th><th>黑方</th></tr></thead><tbody>${tr}</tbody></table>
+    <div class="hint">两个引擎自动对弈，Skill 恒为 20、不放水，棋力档位只调思考深度。终局或点「停止」后，这盘棋会自动存入左侧「本地复盘」，可逐着回看每步评级。</div>`;
 }
 
 /* ===== 内置引擎 WASM (Web Worker) =====
@@ -1619,6 +1734,7 @@ function finish(lines,depth){
 
 function renderResult(){
   if(state.replay.active){renderReplayResult();return;}
+  if(state.watch.active)return; // 观战进行中：结果区由观战流程专门管理，不被评估回调覆盖
   if(state.review){renderReview();return;}
   const box=$('result');
   if(state.play.active){
@@ -1686,17 +1802,19 @@ $('depth').oninput=()=>$('depthV').textContent=$('depth').value;
 $('btnFlip').onclick=()=>{state.flipped=!state.flipped;renderBoard();};
 $('btnUndo').onclick=()=>{
   if(state.busy)return;
+  if(state.watch.active){setStatus('观战中不可悔棋，请先停止','err');return;}
   if(state.play.active){setStatus('正式对弈中不可悔棋，请先退出对弈','err');return;}
   if(!state.moves.length)return;
   state.moves.pop();
   rebuild(START,state.moves);
   setStatus('已悔棋','ok');
 };
-$('btnReset').onclick=()=>{$('fen').value='';if(state.play.active){resetPlay();return;}rebuild(START,[]);setStatus('已重开','ok');};
+$('btnReset').onclick=()=>{if(state.watch.active)stopWatch();$('fen').value='';if(state.play.active){resetPlay();return;}rebuild(START,[]);setStatus('已重开','ok');};
 $('btnPlay').onclick=startPlay;
 $('btnPlayReset').onclick=resetPlay;
-$('loadFen').onclick=()=>{const v=$('fen').value.trim();rebuild(v||START,[]);setStatus('已载入局面','ok');};
+$('loadFen').onclick=()=>{if(state.watch.active)stopWatch();const v=$('fen').value.trim();rebuild(v||START,[]);setStatus('已载入局面','ok');};
 $('loadMoves').onclick=()=>{
+  if(state.watch.active)stopWatch();
   const toks=$('moves').value.trim().split(/\s+/).filter(Boolean);
   let st=parseFen(START),good=[];
   for(const t of toks){let m=moveFromUci(st,t);
@@ -1725,6 +1843,11 @@ $('rpNext').onclick=()=>{stopReplayTimer();replayGoto(state.replay.ply+1);};
 $('rpLast').onclick=()=>{stopReplayTimer();replayGoto(state.replay.positions.length-1);};
 $('rpPlay').onclick=replayTogglePlay;
 $('rpExit').onclick=exitReplay;
+
+/* AI 对战观战事件 */
+$('btnWatch').onclick=startWatch;
+$('btnWatchStop').onclick=()=>stopWatch();
+
 window.addEventListener('keydown',e=>{
   if(!state.replay.active)return;
   if(e.key==='ArrowLeft'){e.preventDefault();stopReplayTimer();replayGoto(state.replay.ply-1);}
